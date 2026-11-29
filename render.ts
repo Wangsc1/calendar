@@ -76,9 +76,6 @@ export function renderCalendarSVG(today: CivilDate, holidays: HolidayResult[], m
     weekOrder(settings.weekStart).forEach((day, index) => {
       out.push(text(col * (index + .5), headerY, `周${WEEKDAY_NAMES[day]}`, Math.min(f.weekday, (col - 4) / 2), isWeekend(day) ? '#94949a' : '#f3f3f5', 500))
     })
-    // 星期表头与日期网格之间增加极淡分隔细线，提升表格层级感（不占用行高空间）。
-    const sepY = headerY + (month ? 4.5 : 5)
-    out.push(`<line x1="4" y1="${sepY}" x2="${w - 4}" y2="${sepY}" stroke="#26262a" stroke-width="0.6"/>`)
     const todayKey = dateKey(today)
     days.forEach((d, index) => {
       const info = dayInfo(d), x = col * ((index % 7) + .5)
@@ -110,8 +107,6 @@ export function renderCalendarSVG(today: CivilDate, holidays: HolidayResult[], m
       out.push(badge(d, holidays, badgeX, badgeY, settings, 7.5, 900, .05))
     })
     if (!month) {
-      const footSepY = gridBot + 1.5
-      out.push(`<line x1="4" y1="${footSepY}" x2="${w - 4}" y2="${footSepY}" stroke="#26262a" stroke-width="0.6"/>`)
       const i = dayInfo(today), footer = `${today.year}年${today.month}月${today.day}日  ${i.footer}`
       out.push(text(w / 2, h - 3, footer, fit(f.today, footer, w - 8), '#dddde1', 500))
     }
@@ -121,13 +116,13 @@ export function renderCalendarSVG(today: CivilDate, holidays: HolidayResult[], m
 }
 // 日间模式配色：按深色版颜色逐项映射，红/蓝/橙强调色保持不变，今日红底上的白字不变。
 const LIGHT_COLORS: Record<string, string> = {
-  '#141416': '#ffffff', '#26262a': '#ebebf0', '#f7f7f8': '#1c1c1e', '#f3f3f5': '#1c1c1e', '#dddde1': '#3a3a3c',
+  '#141416': '#ffffff', '#f7f7f8': '#1c1c1e', '#f3f3f5': '#1c1c1e', '#dddde1': '#3a3a3c',
   '#94949a': '#8e8e93', '#626269': '#c7c7cc',
 }
 export function lightSVG(code: string): string {
   // 班次有自己的明暗色，必须隔离于日历旧全局颜色替换，防止浅色标签被误映射。
   return code.split(/(<g data-role="shift"[^>]*>[\s\S]*?<\/g>)/g).map(part => {
-    if (!part.startsWith('<g data-role="shift"')) return part.replace(/#141416|#26262a|#f7f7f8|#f3f3f5|#dddde1|#94949a|#626269/g, c => LIGHT_COLORS[c])
+    if (!part.startsWith('<g data-role="shift"')) return part.replace(/#141416|#f7f7f8|#f3f3f5|#dddde1|#94949a|#626269/g, c => LIGHT_COLORS[c])
     const background = /data-light-background="(#[0-9a-f]{6})"/.exec(part)?.[1]
     const foreground = /data-light-foreground="(#[0-9a-f]{6})"/.exec(part)?.[1]
     if (!background || !foreground) return part

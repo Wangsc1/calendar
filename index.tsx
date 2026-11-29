@@ -346,8 +346,8 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
           </VStack>
         </Card>
 
-        <Card padding={15}>
-          <HStack spacing={14} frame={{ maxWidth: 'infinity' }}>
+        <Card padding={14}>
+          <HStack spacing={12} frame={{ maxWidth: 'infinity' }}>
             <ZStack frame={{ width: 48, height: 48 }}>
               <RoundedRectangle cornerRadius={13}
                 fill={selectedIsToday ? TODAY_TILE_GRADIENT : { light: '#f2f2f7', dark: '#2c2c2e' }}
@@ -360,23 +360,23 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
               </VStack>
             </ZStack>
             <VStack alignment="leading" spacing={4} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+              <Text font={15} fontWeight="semibold" foregroundStyle="label" lineLimit={1} minScaleFactor={0.75} monospacedDigit>
+                {`${selected.year}年${selected.month}月${selected.day}日 周${WEEKDAY_NAMES[info.weekday]}`}
+              </Text>
               <HStack spacing={6}>
-                <Text font={16} fontWeight="semibold" foregroundStyle="label" lineLimit={1} minScaleFactor={0.8} monospacedDigit>
-                  {`${selected.year}年${selected.month}月${selected.day}日 · 周${WEEKDAY_NAMES[info.weekday]}`}
-                </Text>
-                <Text font={11} fontWeight="medium"
+                <Text font={13} foregroundStyle="secondaryLabel" lineLimit={1} minScaleFactor={0.75}>{info.footer}</Text>
+                <Text font={11} fontWeight="medium" lineLimit={1} fixedSize
                   foregroundStyle={selectedIsToday ? '#e74748' : 'secondaryLabel'}
                   padding={{ top: 2, bottom: 2, leading: 7, trailing: 7 }}
                   background={<Capsule fill={selectedIsToday ? { light: '#fdecec', dark: 'rgba(231, 71, 72, 0.22)' } : 'tertiarySystemFill'} />}>
                   {relativeDayLabel(today, selected)}
                 </Text>
               </HStack>
-              <Text font={13} foregroundStyle="secondaryLabel" lineLimit={1} minScaleFactor={0.85}>{info.footer}</Text>
               {visibleBadges.length ? <HStack spacing={6} padding={{ top: 2 }}>
                 {visibleBadges.map(b => <TagChip text={b.text} color={b.color} bg={b.bg} />)}
               </HStack> : null}
             </VStack>
-            {selectedShift ? <ShiftBadge shift={selectedShift} width={52} height={24} font={12} insetText /> : null}
+            {selectedShift ? <ShiftBadge shift={selectedShift} width={50} height={24} font={12} insetText /> : null}
           </HStack>
         </Card>
       </VStack>

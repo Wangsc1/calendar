@@ -1,6 +1,17 @@
-# 本地验证记录（1.0.0—1.8.26）
+# 本地验证记录（1.0.0—1.8.27）
 
-验证时间：2026-11-28，北京时间。工作目录 `/opt/openbear/workspace/lunar-work/`；项目交付目录 `/opt/openbear/workspace/artifacts/lunar-calendar/`。测试工具和下载依赖没有放入源码包。
+验证时间：2026-11-29，北京时间。项目交付目录 `/opt/openbear/workspace/calendar/`。测试工具和下载依赖没有放入源码包。
+
+## 1.8.27 整体 UI 美化（iOS 原生卡片风 + 小组件轻度润色）验证
+
+1. **首页与设置页（`index.tsx`、`calendar.ts`、`home-cell-layout.ts`）**：
+   - 首页升级为 `systemGroupedBackground` 分组画布 + 18pt 圆角卡片（主月历卡、底部结构化日期详情卡），保留 `DayCell` 56pt 格高、红／灰底形居中与 4pt 倒班条净空，窄屏列宽下保护底形直径与角标不越界。
+   - 设置页图标升级为 28×28 彩色圆角底块 + 白色 SF Symbol，倒班设置行展示当前开关与班次数摘要。
+2. **倒班设置页（`shift-settings.tsx`）**：
+   - 保留 `ForEach` / `EditableSortList` / `EditMode` / 箭头直接展开与 `alert` 删除确认机制不变；新增左侧颜色指示竖条、柔和边框样式预览、胶囊式色板展开按钮与圆角色块。
+3. **小组件轻度润色（`render.ts`、`widget.tsx`）**：
+   - 中、大号 SVG 增加深／浅色自适应 0.6pt 表头与页脚细分隔线，班次条圆角统一为 `rx="3"`；小号日卡休／班文字升级为紧凑胶囊微徽章并优化三行明度层次。
+   - `esbuild` 双入口打包、6 种小组件尺寸与 App 全量视图树模拟挂载、SVG 日夜色映射及 `dayDiff` 回归检查全部通过；iOS 真机卡片阴影与圆角渲染效果需手机更新复核。
 
 ## 1.8.26 倒班编辑会话保护、边界年份网格兜底与状态收敛验证
 

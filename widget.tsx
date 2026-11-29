@@ -1,4 +1,4 @@
-import { HStack, Spacer, SVG, Text, VStack, ZStack, Widget, gradient } from 'scripting'
+import { Capsule, HStack, Spacer, SVG, Text, VStack, ZStack, Widget, gradient } from 'scripting'
 import { chinaToday, layoutDates, nextChinaMidnight, dayInfo, MIN_YEAR, MAX_YEAR, readAppearance, widgetLayout, WEEKDAY_NAMES } from './calendar'
 import { holidayOn, loadHoliday, scriptingHolidayIO } from './holidays'
 import { DateLabel, lightSVG, renderCalendarSVG } from './render'
@@ -36,7 +36,12 @@ async function run() {
     // 小号使用原生文字和系统小组件边距，避免SVG在内容区内被二次缩放。
     const i = dayInfo(today), mark = holidayOn(today, holidays)
     const [yearInfo, lunarInfo] = i.footer.split(' ')
-    const markColor = mark?.isOffDay ? '#55a9ff' : '#ffad52'
+    const markColor = mark?.isOffDay
+      ? { light: '#1d72d8', dark: '#6eb8ff' }
+      : { light: '#c96a09', dark: '#ffb76b' }
+    const markBg = mark?.isOffDay
+      ? { light: '#e8f3ff', dark: 'rgba(85, 169, 255, 0.22)' }
+      : { light: '#fff2e2', dark: 'rgba(255, 173, 82, 0.22)' }
     // 预览实测内容贴边，按右侧参考卡约10.2%内边距显式留白。
     const inset = Math.round(Math.min(size.width, size.height) * 0.102)
     const dateText = <Text font={76} fontWeight="regular" foregroundStyle={{ light: '#1c1c1e', dark: '#ffffff' }} lineLimit={1} minScaleFactor={0.7}
@@ -47,19 +52,22 @@ async function run() {
       widgetBackground={{ light: gradient('linear', { colors: ['#ffffff', '#f2f2f4'], startPoint: 'top', endPoint: 'bottom' }), dark: gradient('linear', { colors: ['#242424', '#121212'], startPoint: 'top', endPoint: 'bottom' }) }}>
       <Spacer />
       <HStack spacing={0}>
-        <Text font={20} fontWeight="medium" foregroundStyle="#e74748" lineLimit={1}>{`周${WEEKDAY_NAMES[i.weekday]}`}</Text>
+        <Text font={20} fontWeight="semibold" foregroundStyle="#e74748" lineLimit={1}>{`周${WEEKDAY_NAMES[i.weekday]}`}</Text>
         <Spacer />
-        {mark ? <Text font={settings.holidayStyle === 'dot' ? 10 : 12} fontWeight="bold" foregroundStyle={markColor}>
-          {settings.holidayStyle === 'dot' ? '●' : mark.isOffDay ? '休' : '班'}</Text> : null}
+        {mark ? (settings.holidayStyle === 'dot'
+          ? <Text font={10} fontWeight="bold" foregroundStyle={mark.isOffDay ? '#55a9ff' : '#ffad52'}>●</Text>
+          : <Text font={11} fontWeight="bold" foregroundStyle={markColor}
+              padding={{ top: 2, bottom: 2, leading: 6, trailing: 6 }}
+              background={<Capsule fill={markBg} />}>{mark.isOffDay ? '休' : '班'}</Text>) : null}
       </HStack>
       {shift ? <HStack spacing={4}>
         {dateText}<Spacer />
         <ShiftBadge shift={shift} font={12} width={40} height={19} insetText />
       </HStack> : dateText}
       <VStack alignment="leading" spacing={0}>
-        <Text font={19} foregroundStyle={{ light: '#1c1c1e', dark: '#ffffff' }} lineLimit={1} minScaleFactor={0.75}>{`${today.year}年${today.month}月`}</Text>
-        <Text font={19} foregroundStyle={{ light: '#1c1c1e', dark: '#ffffff' }} lineLimit={1} minScaleFactor={0.75}>{yearInfo}</Text>
-        <Text font={19} foregroundStyle={{ light: '#1c1c1e', dark: '#ffffff' }} lineLimit={1} minScaleFactor={0.75}>{lunarInfo}</Text>
+        <Text font={19} fontWeight="medium" foregroundStyle={{ light: '#1c1c1e', dark: '#ffffff' }} lineLimit={1} minScaleFactor={0.75}>{`${today.year}年${today.month}月`}</Text>
+        <Text font={19} foregroundStyle={{ light: '#3a3a3c', dark: '#d1d1d6' }} lineLimit={1} minScaleFactor={0.75}>{yearInfo}</Text>
+        <Text font={19} foregroundStyle={{ light: '#3a3a3c', dark: '#d1d1d6' }} lineLimit={1} minScaleFactor={0.75}>{lunarInfo}</Text>
       </VStack>
       <Spacer />
     </VStack>, { reloadPolicy: { policy: 'after', date: nextChinaMidnight() } })

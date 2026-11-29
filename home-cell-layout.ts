@@ -7,7 +7,7 @@ export const HOME_HOLIDAY_OFFSET_Y = -20
 
 export function homeCellLayout(width: number) {
   const x = width / 2
-  const todayCenterY = 19, todayDiameter = 38
+  const todayCenterY = 19, todayDiameter = Math.min(38, Math.max(28, width - 2))
   const dateCenterY = 13.1, lunarCenterY = 27.1
   const holidayOffsetX = Math.min(21, Math.max(14, width / 2 - 4.5))
   return {

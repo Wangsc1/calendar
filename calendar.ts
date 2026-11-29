@@ -77,6 +77,9 @@ export function addDays(d: CivilDate, n: number): CivilDate {
   return { year: x.getUTCFullYear(), month: x.getUTCMonth() + 1, day: x.getUTCDate() }
 }
 export function weekday(d: CivilDate): number { return new Date(Date.UTC(d.year, d.month - 1, d.day)).getUTCDay() }
+export function dayDiff(from: CivilDate, to: CivilDate): number {
+  return Math.round((Date.UTC(to.year, to.month - 1, to.day) - Date.UTC(from.year, from.month - 1, from.day)) / 86400000)
+}
 export function fortnight(d: CivilDate, start = DEFAULT_WEEK_START): CivilDate[] {
   const first = addDays(d, -((weekday(d) - normalizeWeekStart(start) + 7) % 7))
   return Array.from({ length: 14 }, (_, i) => addDays(first, i))

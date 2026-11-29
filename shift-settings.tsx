@@ -1,4 +1,4 @@
-import { Button, EditButton, ForEach, HStack, Image, List, Picker, RoundedRectangle, Section, Spacer, Text, TextField, VStack, Widget, ZStack, useMemo, useObservable, useState } from 'scripting'
+import { Button, Capsule, Circle, EditButton, ForEach, HStack, Image, List, Picker, RoundedRectangle, Section, Spacer, Text, TextField, VStack, Widget, ZStack, useMemo, useObservable, useState } from 'scripting'
 import type { Observable, VirtualNode } from 'scripting'
 import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS } from './shifts'
 import { ShiftBadge } from './shift-badge'
@@ -13,27 +13,41 @@ const APPEARANCE_COLOR_ROWS = Array.from({ length: Math.ceil(APPEARANCE_COLORS.l
 function ColorSwatch({ color, selected, onSelect }: { color: string; selected: boolean; onSelect: () => void }) {
   return <Button buttonStyle="plain" action={onSelect} frame={{ minWidth: 0, maxWidth: 'infinity' }}>
     <ZStack frame={{ maxWidth: 'infinity', height: 30 }}>
-      <RoundedRectangle cornerRadius={3} fill={color} stroke={{ shapeStyle: '#8e8e93', strokeStyle: { lineWidth: .5 } }} />
-      {selected ? <Text font={14} fontWeight="bold" foregroundStyle="white" frame={{ width: 18, height: 18 }}
-        background={<RoundedRectangle cornerRadius={4} fill="#202024" />}>✓</Text> : null}
+      <RoundedRectangle cornerRadius={6} fill={color}
+        stroke={{ shapeStyle: { light: 'rgba(60, 60, 67, 0.16)', dark: 'rgba(255, 255, 255, 0.16)' }, strokeStyle: { lineWidth: .5 } }} />
+      {selected ? <ZStack frame={{ width: 18, height: 18 }}>
+        <Circle fill="rgba(20, 20, 22, 0.72)" frame={{ width: 18, height: 18 }} />
+        <Text font={11} fontWeight="bold" foregroundStyle="white">✓</Text>
+      </ZStack> : null}
     </ZStack>
   </Button>
 }
 function ShiftAppearance({ shift, onChanged }: { shift: Shift; onChanged: (update: Partial<Pick<Shift, 'name' | 'color' | 'style'>>) => void }) {
   const [colorsExpanded, setColorsExpanded] = useState(false)
   return <VStack alignment="leading" spacing={8}>
-    <HStack spacing={12}>
-      {(['normal', 'transparent'] as ShiftStyle[]).map(style => <Button buttonStyle="plain" action={() => onChanged({ style })}>
-        <ZStack frame={{ width: 72, height: 32 }}>
-          <ShiftBadge shift={{ ...shift, style }} text={style === 'normal' ? '普通' : '透明'} width={64} height={24} font={13} />
-          {(shift.style ?? 'normal') === style ? <RoundedRectangle cornerRadius={6} fill="clear"
-            stroke={{ shapeStyle: 'systemGreen', strokeStyle: { lineWidth: 2 } }} frame={{ width: 72, height: 32 }} /> : null}
-        </ZStack>
-      </Button>)}
+    <HStack spacing={10}>
+      {(['normal', 'transparent'] as ShiftStyle[]).map(style => {
+        const selected = (shift.style ?? 'normal') === style
+        return <Button buttonStyle="plain" action={() => onChanged({ style })}>
+          <ZStack frame={{ width: 72, height: 32 }}>
+            <ShiftBadge shift={{ ...shift, style }} text={style === 'normal' ? '普通' : '透明'} width={64} height={24} font={13} />
+            <RoundedRectangle cornerRadius={7} fill="clear"
+              stroke={{
+                shapeStyle: selected ? 'systemGreen' : { light: 'rgba(60, 60, 67, 0.14)', dark: 'rgba(255, 255, 255, 0.14)' },
+                strokeStyle: { lineWidth: selected ? 2 : 0.75 },
+              }}
+              frame={{ width: 72, height: 32 }} />
+          </ZStack>
+        </Button>
+      })}
       <Spacer />
       <Button buttonStyle="plain" action={() => setColorsExpanded(!colorsExpanded)}>
-        <Image systemName={colorsExpanded ? 'chevron.up' : 'chevron.down'} foregroundStyle="secondaryLabel"
-          frame={{ width: 44, height: 32 }} />
+        <HStack spacing={6} padding={{ top: 6, bottom: 6, leading: 10, trailing: 10 }}
+          background={<Capsule fill="tertiarySystemFill" />}>
+          <Circle fill={shift.color} stroke={{ shapeStyle: { light: 'rgba(60, 60, 67, 0.2)', dark: 'rgba(255, 255, 255, 0.25)' }, strokeStyle: { lineWidth: 0.5 } }}
+            frame={{ width: 12, height: 12 }} />
+          <Image systemName={colorsExpanded ? 'chevron.up' : 'chevron.down'} font={11} fontWeight="semibold" foregroundStyle="secondaryLabel" />
+        </HStack>
       </Button>
     </HStack>
     {colorsExpanded ? APPEARANCE_COLOR_ROWS.map(row => <HStack spacing={6} frame={{ maxWidth: 'infinity' }}>
@@ -132,14 +146,17 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
   const shiftRows = useMemo(() => {
     return <ForEach count={draft.shifts.length} onMove={moveShifts} itemBuilder={i => {
       const s = draft.shifts[i]
-      return <VStack key={s.id} alignment="leading" spacing={6} trailingSwipeActions={{
-      allowsFullSwipe: false,
-      actions: [<Button title="删除班次" tint="red" action={() => requestDelete(s)} />],
-    }}>
-      <TextField title={`班次${i + 1}`} value={s.name} prompt="请输入班次名称"
-        onChanged={(name: string) => editShift(s.id, { name })} />
-      <ShiftAppearance shift={s} onChanged={update => editShift(s.id, update)} />
-    </VStack>
+      return <VStack key={s.id} alignment="leading" spacing={8} padding={{ top: 4, bottom: 4 }} trailingSwipeActions={{
+        allowsFullSwipe: false,
+        actions: [<Button title="删除班次" tint="red" action={() => requestDelete(s)} />],
+      }}>
+        <HStack spacing={10}>
+          <RoundedRectangle cornerRadius={2} fill={s.color} frame={{ width: 4, height: 20 }} />
+          <TextField title={`班次${i + 1}`} value={s.name} prompt="请输入班次名称"
+            onChanged={(name: string) => editShift(s.id, { name })} />
+        </HStack>
+        <ShiftAppearance shift={s} onChanged={update => editShift(s.id, update)} />
+      </VStack>
     }} />
   }, [draft.shifts, editor])
   const renderList: SortListProps['render'] = (mode, button = <EditButton />) => <List
@@ -168,12 +185,17 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
     <Section header={<HStack frame={{ maxWidth: 'infinity' }}><Text>班次设置</Text><Spacer />{button}</HStack>}
       footer={<Text>班次循环按照以上排序从当日开始循环</Text>}>
       {shiftRows}
-      <Button title="新建班次" action={() => {
+      <Button action={() => {
         if (editor.draft.shifts.length >= MAX_SHIFTS) { void Dialog.alert({ message: '最多12种班次。' }); return }
         const id = allocateShiftId(editor)
         // 新班次使用会话递增ID追加到每日循环，避免同轮删除后再新建复用旧ID导致漏算结构变更。
         setDraft({ ...editor.draft, shifts: [...editor.draft.shifts, { id, name: '', color: SHIFT_COLORS[0].value, style: 'normal' }] })
-      }} />
+      }}>
+        <HStack spacing={8}>
+          <Image systemName="plus.circle.fill" foregroundStyle="systemBlue" />
+          <Text foregroundStyle="systemBlue" fontWeight="medium">新建班次</Text>
+        </HStack>
+      </Button>
     </Section>
   </List>
   return <SortList render={renderList} />

@@ -1,5 +1,5 @@
-import { Button, Circle, GeometryReader, HStack, Image, List, Navigation, NavigationLink, NavigationStack, Picker, Rectangle, RoundedRectangle, Script, ScrollView, Section, Spacer, Text, VStack, Widget, ZStack, useEffect, useMemo, useState } from 'scripting'
-import { Appearance, CivilDate, MAX_YEAR, MIN_YEAR, WEEKDAY_NAMES, chinaToday, clampCalendarDate, dateKey, dayInfo, inCalendarRange, isWeekend, layoutDates, monthGrid, readAppearance, saveAppearance, normalizeAppearance, weekOrder } from './calendar'
+import { Button, Capsule, Circle, GeometryReader, HStack, Image, List, Navigation, NavigationLink, NavigationStack, Picker, Rectangle, RoundedRectangle, Script, ScrollView, Section, Spacer, Text, VStack, Widget, ZStack, gradient, useEffect, useMemo, useState } from 'scripting'
+import { Appearance, CivilDate, MAX_YEAR, MIN_YEAR, WEEKDAY_NAMES, chinaToday, clampCalendarDate, dateKey, dayDiff, dayInfo, inCalendarRange, isWeekend, layoutDates, monthGrid, readAppearance, saveAppearance, normalizeAppearance, weekOrder } from './calendar'
 import { HolidayResult, holidayOn, loadHoliday, scriptingHolidayIO } from './holidays'
 import { VERSION } from './version'
 import { ShiftRead, ShiftSettings, readShifts, shiftOn } from './shifts'
@@ -9,6 +9,12 @@ import { ShiftEditor, createShiftEditor } from './shift-editor'
 import { CALENDAR_TODAY_CORNER } from './calendar-geometry'
 import { HOME_CELL_HEIGHT, homeCellLayout } from './home-cell-layout'
 import { shiftLabelFont, shiftPaint } from './shift-style'
+
+const CARD_BG = { light: '#ffffff', dark: '#1c1c1e' }
+const CARD_BORDER = { light: 'rgba(60, 60, 67, 0.08)', dark: 'rgba(255, 255, 255, 0.08)' }
+const CARD_SHADOW = { color: 'rgba(0, 0, 0, 0.045)', radius: 10, x: 0, y: 3 }
+const SELECTED_BG = { light: '#e5e5ea', dark: '#3a3a3c' }
+const TODAY_TILE_GRADIENT = gradient('linear', { colors: ['#f25c5d', '#d9383a'], startPoint: 'top', endPoint: 'bottom' })
 
 let busy = false
 async function feedback(action: () => Promise<string | null>) {
@@ -27,25 +33,57 @@ function persist(next: Appearance, apply: (value: Appearance) => void): boolean 
   Widget.reloadAll()
   return true
 }
+function Card({ padding = 16, children }: {
+  padding?: number | { top?: number; bottom?: number; leading?: number; trailing?: number }
+  children?: any
+}) {
+  return <VStack alignment="leading" spacing={0} padding={padding} frame={{ maxWidth: 'infinity', alignment: 'leading' }}
+    background={<RoundedRectangle cornerRadius={18} fill={CARD_BG} stroke={{ shapeStyle: CARD_BORDER, strokeStyle: { lineWidth: 0.5 } }} />}
+    shadow={CARD_SHADOW}>
+    {children}
+  </VStack>
+}
+function TagChip({ text, color, bg }: {
+  text: string; color: string | { light: string; dark: string }; bg: { light: string; dark: string }
+}) {
+  return <Text font={11} fontWeight="semibold" foregroundStyle={color} lineLimit={1} minScaleFactor={0.8}
+    padding={{ top: 3, bottom: 3, leading: 8, trailing: 8 }}
+    background={<Capsule fill={bg} />}>{text}</Text>
+}
+function relativeDayLabel(from: CivilDate, to: CivilDate): string {
+  const diff = dayDiff(from, to)
+  if (diff === 0) return '今天'
+  if (diff === 1) return '明天'
+  if (diff === -1) return '昨天'
+  if (diff === 2) return '后天'
+  if (diff === -2) return '前天'
+  return diff > 0 ? `${diff}天后` : `${Math.abs(diff)}天前`
+}
 function RowLabel({ title, symbol, color }: { title: string; symbol: string; color: string }) {
   return <HStack spacing={12}>
-    <Image systemName={symbol} foregroundStyle={color} frame={{ width: 24 }} />
+    <ZStack frame={{ width: 28, height: 28 }}>
+      <RoundedRectangle cornerRadius={7} fill={color} frame={{ width: 28, height: 28 }} />
+      <Image systemName={symbol} font={14} fontWeight="semibold" foregroundStyle="white" />
+    </ZStack>
     <Text foregroundStyle="label">{title}</Text>
   </HStack>
-}
-function PreviewButton() {
-  return <Button title="预览组件" foregroundStyle="systemBlue" action={() => {
-    void feedback(async () => { await Widget.preview({ family: 'systemMedium' }); return null })
-  }} />
 }
 function SettingsPage({ settings, setSettings, shiftState, setShiftState, shiftEditor, onRefreshHolidays }: {
   settings: Appearance; setSettings: (value: Appearance) => void
   shiftState: ShiftRead; setShiftState: (value: ShiftRead) => void
   shiftEditor: ShiftEditor; onRefreshHolidays: () => Promise<string>
 }) {
+  const shiftSummary = shiftState.error ? '待检查'
+    : shiftState.config.enabled ? `已开启 · ${shiftState.config.shifts.length}班` : '已关闭'
   return <List navigationTitle="日历设置" navigationBarTitleDisplayMode="inline" listStyle="insetGroup"
       scrollContentBackground="hidden" background="systemGroupedBackground">
-      <Section header={<HStack><Text>设置</Text><Spacer /><Text>{VERSION}</Text></HStack>}>
+      <Section header={<HStack>
+        <Text>外观与排布</Text>
+        <Spacer />
+        <Text font={11} fontWeight="medium" foregroundStyle="secondaryLabel" monospacedDigit
+          padding={{ top: 2, bottom: 2, leading: 7, trailing: 7 }}
+          background={<Capsule fill="tertiarySystemFill" />}>{`v${VERSION}`}</Text>
+      </HStack>}>
         <Picker label={<RowLabel title="每周首日" symbol="calendar" color="systemOrange" />} pickerStyle="menu" tint="systemGray"
           value={settings.weekStart} onChanged={(value: number) => {
             if (persist({ ...settings, weekStart: value }, setSettings)) {
@@ -56,28 +94,46 @@ function SettingsPage({ settings, setSettings, shiftState, setShiftState, shiftE
         </Picker>
         <HStack>
           <RowLabel title="休班显示" symbol="briefcase.fill" color="systemBlue" /><Spacer />
-          <Picker title="休班显示" pickerStyle="segmented" frame={{ width: 110 }} value={settings.holidayStyle}
+          <Picker title="休班显示" pickerStyle="segmented" frame={{ width: 112 }} value={settings.holidayStyle}
             onChanged={(value: 'text' | 'dot') => { persist({ ...settings, holidayStyle: value }, setSettings) }}>
             <Text tag="text">字</Text><Text tag="dot">点</Text>
           </Picker>
         </HStack>
         <HStack>
-          <RowLabel title="今日显示" symbol="circle.fill" color="systemRed" /><Spacer />
-          <Picker title="今日显示" pickerStyle="segmented" frame={{ width: 110 }} value={settings.todayShape}
+          <RowLabel title="今日显示" symbol="circle.fill" color="#e74748" /><Spacer />
+          <Picker title="今日显示" pickerStyle="segmented" frame={{ width: 112 }} value={settings.todayShape}
             onChanged={(value: 'circle' | 'square') => { persist({ ...settings, todayShape: value }, setSettings) }}>
             <Text tag="circle">圆</Text><Text tag="square">方</Text>
           </Picker>
         </HStack>
       </Section>
-      <Section header={<Text>倒班</Text>}>
+      <Section header={<Text>倒班排班</Text>}>
         <NavigationLink destination={<ShiftSettingsPage editor={shiftEditor} onSaved={setShiftState} />}>
-          <RowLabel title="倒班设置" symbol="arrow.triangle.2.circlepath" color="systemGreen" />
+          <HStack>
+            <RowLabel title="倒班设置" symbol="arrow.triangle.2.circlepath" color="systemGreen" />
+            <Spacer />
+            <Text font={14} foregroundStyle={shiftState.error ? 'systemOrange' : 'secondaryLabel'}>{shiftSummary}</Text>
+          </HStack>
         </NavigationLink>
         {shiftState.error ? <Text font={13} foregroundStyle="systemOrange">{shiftState.error}</Text> : null}
       </Section>
-      <Section header={<Text>预览组件</Text>}><PreviewButton /></Section>
-      <Section header={<Text>假日数据</Text>}>
-        <Button title="刷新缓存" action={() => { void feedback(onRefreshHolidays) }} />
+      <Section header={<Text>小组件与数据</Text>}>
+        <Button action={() => {
+          void feedback(async () => { await Widget.preview({ family: 'systemMedium' }); return null })
+        }}>
+          <HStack>
+            <RowLabel title="预览桌面组件" symbol="rectangle.on.rectangle" color="systemIndigo" />
+            <Spacer />
+            <Image systemName="chevron.right" font={12} fontWeight="semibold" foregroundStyle="tertiaryLabel" />
+          </HStack>
+        </Button>
+        <Button action={() => { void feedback(onRefreshHolidays) }}>
+          <HStack>
+            <RowLabel title="刷新假日缓存" symbol="arrow.clockwise" color="systemTeal" />
+            <Spacer />
+            <Text font={13} foregroundStyle="secondaryLabel">立即同步</Text>
+          </HStack>
+        </Button>
       </Section>
     </List>
 }
@@ -117,9 +173,9 @@ function DayCell({ d, month, today, selected, holidays, settings, shifts, onSele
       return <ZStack frame={{ width: g.width, height: g.height }}>
         {/* 今日与非今日选择共用同一几何底形，避免整格background把灰圈中心移向班次。 */}
         {isToday || isSelected ? settings.todayShape === 'circle'
-          ? <Circle {...(isToday ? {} : calendarOpacity)} fill={isToday ? '#e74748' : 'systemGray5'} frame={todayFrame} position={todayPosition} />
+          ? <Circle {...(isToday ? {} : calendarOpacity)} fill={isToday ? '#e74748' : SELECTED_BG} frame={todayFrame} position={todayPosition} />
           : <RoundedRectangle {...(isToday ? {} : calendarOpacity)} cornerRadius={CALENDAR_TODAY_CORNER}
-              fill={isToday ? '#e74748' : 'systemGray5'} frame={todayFrame} position={todayPosition} /> : null}
+              fill={isToday ? '#e74748' : SELECTED_BG} frame={todayFrame} position={todayPosition} /> : null}
         <Text {...calendarOpacity} font={18} fontWeight="semibold" foregroundStyle={color} lineLimit={1}
           frame={{ width: g.width, height: 22 }} position={{ x: g.x, y: g.dateCenterY }}>{String(d.day)}</Text>
         <Text {...calendarOpacity} font={10} fontWeight="medium" foregroundStyle={color} lineLimit={1} minScaleFactor={0.6}
@@ -185,49 +241,144 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
     if (next.year < MIN_YEAR || next.year > MAX_YEAR) return
     setView(next)
   }
-  const info = dayInfo(selected), selectedKey = dateKey(selected), selectedShift = shiftOn(selected, shiftState.config)
-  const selectedText = `${selected.year}年${selected.month}月${selected.day}日 ${info.footer}${info.festivals.length ? ' ' + info.festivals.join(' ') : ''}${info.term ? ' ' + info.term : ''}`
+  const jumpToday = () => {
+    const current = clampCalendarDate(chinaToday())
+    setView({ year: current.year, month: current.month, day: 1 })
+    setSelected(current)
+  }
+  const todayInfo = inCalendarRange(today) ? dayInfo(today) : null
+  const todayShift = shiftOn(today, shiftState.config)
+  const info = dayInfo(selected), selectedKey = dateKey(selected)
+  const selectedIsToday = selectedKey === todayKey
+  const selectedShift = shiftOn(selected, shiftState.config)
+  const selectedHoliday = holidayOn(selected, holidays)
+  const isViewingToday = view.year === safeToday.year && view.month === safeToday.month && selectedKey === dateKey(safeToday)
   const rows = useMemo(() => Array.from({ length: 6 }, (_, r) => days.slice(r * 7, r * 7 + 7)), [days])
+  const detailBadges: { text: string; color: string | { light: string; dark: string }; bg: { light: string; dark: string } }[] = []
+  if (selectedHoliday) {
+    detailBadges.push({
+      text: `${selectedHoliday.isOffDay ? '休' : '班'} · ${selectedHoliday.name}`,
+      color: selectedHoliday.isOffDay ? { light: '#1d72d8', dark: '#6eb8ff' } : { light: '#c96a09', dark: '#ffb76b' },
+      bg: selectedHoliday.isOffDay ? { light: '#e8f3ff', dark: 'rgba(85, 169, 255, 0.2)' } : { light: '#fff2e2', dark: 'rgba(255, 173, 82, 0.2)' },
+    })
+  }
+  for (const fest of info.festivals) {
+    if (selectedHoliday && selectedHoliday.name.includes(fest)) continue
+    detailBadges.push({
+      text: fest,
+      color: { light: '#cf383a', dark: '#ff7b7c' },
+      bg: { light: '#fdecec', dark: 'rgba(231, 71, 72, 0.2)' },
+    })
+  }
+  if (info.term) {
+    detailBadges.push({
+      text: info.term,
+      color: { light: '#1a8754', dark: '#5ad197' },
+      bg: { light: '#e8f7ef', dark: 'rgba(52, 199, 89, 0.2)' },
+    })
+  }
+  const visibleBadges = detailBadges.slice(0, 3)
   return <NavigationStack>
-    <ScrollView background="systemBackground"
+    <ScrollView background="systemGroupedBackground"
       toolbar={{
         cancellationAction: <Button title="" systemImage="xmark" action={dismiss} />,
         topBarTrailing: <NavigationLink destination={<SettingsPage settings={settings} setSettings={setSettings} shiftState={shiftState} setShiftState={setShiftState} shiftEditor={shiftEditor} onRefreshHolidays={refreshHolidays} />}>
           <Image systemName="ellipsis.circle" />
         </NavigationLink>,
       }}>
-      <VStack alignment="leading" spacing={18} padding={{ leading: 16, trailing: 16, top: 8, bottom: 24 }}>
-        <Text font={34} fontWeight="bold" foregroundStyle="label" onTapGesture={() => {
-          const current = clampCalendarDate(chinaToday())
-          setView({ year: current.year, month: current.month, day: 1 }); setSelected(current)
-        }}>{`${today.year}年${today.month}月${today.day}日`}</Text>
-        <HStack spacing={36} frame={{ maxWidth: 'infinity' }}>
-          <Button title="" systemImage="chevron.left" foregroundStyle="#e74748" action={() => move(-1)} />
-          <Text font={21} fontWeight="semibold" foregroundStyle="label" monospacedDigit>{`${view.year} / ${view.month}`}</Text>
-          <Button title="" systemImage="chevron.right" foregroundStyle="#e74748" action={() => move(1)} />
+      <VStack alignment="leading" spacing={14} padding={{ leading: 14, trailing: 14, top: 6, bottom: 24 }}>
+        <HStack spacing={12} padding={{ leading: 4, trailing: 4 }}>
+          <VStack alignment="leading" spacing={3} contentShape="rect" onTapGesture={jumpToday}>
+            <Text font={28} fontWeight="bold" foregroundStyle="label" monospacedDigit>{`${today.year}年${today.month}月${today.day}日`}</Text>
+            {todayInfo ? <Text font={13} foregroundStyle="secondaryLabel">{`周${WEEKDAY_NAMES[todayInfo.weekday]} · ${todayInfo.footer}`}</Text> : null}
+          </VStack>
+          <Spacer />
+          {!isViewingToday ? <Button buttonStyle="plain" action={jumpToday}>
+            <HStack spacing={4} padding={{ top: 6, bottom: 6, leading: 11, trailing: 11 }}
+              background={<Capsule fill={{ light: '#fdecec', dark: 'rgba(231, 71, 72, 0.22)' }} />}>
+              <Image systemName="arrow.uturn.backward" font={11} fontWeight="semibold" foregroundStyle="#e74748" />
+              <Text font={13} fontWeight="semibold" foregroundStyle="#e74748">今天</Text>
+            </HStack>
+          </Button> : todayShift ? <ShiftBadge shift={todayShift} width={48} height={22} font={11} insetText /> : null}
         </HStack>
-        <VStack spacing={8} contentShape="rect" onDragGesture={{
-          minDistance: 20,
-          onEnded: details => {
-            // 水平滑动明显大于竖直滑动才翻页，避免和页面上下滚动冲突。
-            const dx = details.predictedEndTranslation.width, dy = details.translation.height
-            if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return
-            move(dx < 0 ? 1 : -1)
-          }
-        }}>
-          <HStack spacing={0}>
-            {weekOrder(settings.weekStart).map(day => <Text font={16} frame={{ maxWidth: 'infinity' }}
-              foregroundStyle={isWeekend(day) ? 'secondaryLabel' : 'label'}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
+
+        <Card padding={{ top: 14, bottom: 12, leading: 8, trailing: 8 }}>
+          <VStack spacing={10} frame={{ maxWidth: 'infinity' }}>
+            <HStack spacing={16} padding={{ leading: 8, trailing: 8 }} frame={{ maxWidth: 'infinity' }}>
+              <Button buttonStyle="plain" action={() => move(-1)}>
+                <ZStack frame={{ width: 32, height: 32 }}>
+                  <Circle fill="tertiarySystemFill" frame={{ width: 32, height: 32 }} />
+                  <Image systemName="chevron.left" font={13} fontWeight="semibold" foregroundStyle="#e74748" />
+                </ZStack>
+              </Button>
+              <Spacer />
+              <Text font={19} fontWeight="semibold" foregroundStyle="label" monospacedDigit>{`${view.year}年 ${view.month}月`}</Text>
+              <Spacer />
+              <Button buttonStyle="plain" action={() => move(1)}>
+                <ZStack frame={{ width: 32, height: 32 }}>
+                  <Circle fill="tertiarySystemFill" frame={{ width: 32, height: 32 }} />
+                  <Image systemName="chevron.right" font={13} fontWeight="semibold" foregroundStyle="#e74748" />
+                </ZStack>
+              </Button>
+            </HStack>
+
+            <VStack spacing={6} contentShape="rect" onDragGesture={{
+              minDistance: 20,
+              onEnded: details => {
+                // 水平滑动明显大于竖直滑动才翻页，避免和页面上下滚动冲突。
+                const dx = details.predictedEndTranslation.width, dy = details.translation.height
+                if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+                move(dx < 0 ? 1 : -1)
+              }
+            }}>
+              <HStack spacing={0}>
+                {weekOrder(settings.weekStart).map(day => <Text font={13} fontWeight="medium" frame={{ maxWidth: 'infinity' }}
+                  foregroundStyle={isWeekend(day) ? 'tertiaryLabel' : 'secondaryLabel'}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
+              </HStack>
+              <Rectangle fill="separator" frame={{ maxWidth: 'infinity', height: 0.5 }} opacity={0.55} />
+              <VStack spacing={4}>
+                {rows.map(row => <HStack spacing={0} frame={{ maxWidth: 'infinity' }}>
+                  {row.map(d => <DayCell d={d} month={view.month} today={todayKey} selected={selectedKey}
+                    holidays={holidays} settings={settings} shifts={shiftState.config} onSelect={setSelected} />)}
+                </HStack>)}
+              </VStack>
+            </VStack>
+          </VStack>
+        </Card>
+
+        <Card padding={15}>
+          <HStack spacing={14} frame={{ maxWidth: 'infinity' }}>
+            <ZStack frame={{ width: 48, height: 48 }}>
+              <RoundedRectangle cornerRadius={13}
+                fill={selectedIsToday ? TODAY_TILE_GRADIENT : { light: '#f2f2f7', dark: '#2c2c2e' }}
+                frame={{ width: 48, height: 48 }} />
+              <VStack spacing={0}>
+                <Text font={10} fontWeight="semibold"
+                  foregroundStyle={selectedIsToday ? 'white' : '#e74748'} opacity={selectedIsToday ? 0.92 : 1}>{`${selected.month}月`}</Text>
+                <Text font={21} fontWeight="bold" monospacedDigit
+                  foregroundStyle={selectedIsToday ? 'white' : 'label'}>{String(selected.day)}</Text>
+              </VStack>
+            </ZStack>
+            <VStack alignment="leading" spacing={4} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
+              <HStack spacing={6}>
+                <Text font={16} fontWeight="semibold" foregroundStyle="label" lineLimit={1} minScaleFactor={0.8} monospacedDigit>
+                  {`${selected.year}年${selected.month}月${selected.day}日 · 周${WEEKDAY_NAMES[info.weekday]}`}
+                </Text>
+                <Text font={11} fontWeight="medium"
+                  foregroundStyle={selectedIsToday ? '#e74748' : 'secondaryLabel'}
+                  padding={{ top: 2, bottom: 2, leading: 7, trailing: 7 }}
+                  background={<Capsule fill={selectedIsToday ? { light: '#fdecec', dark: 'rgba(231, 71, 72, 0.22)' } : 'tertiarySystemFill'} />}>
+                  {relativeDayLabel(today, selected)}
+                </Text>
+              </HStack>
+              <Text font={13} foregroundStyle="secondaryLabel" lineLimit={1} minScaleFactor={0.85}>{info.footer}</Text>
+              {visibleBadges.length ? <HStack spacing={6} padding={{ top: 2 }}>
+                {visibleBadges.map(b => <TagChip text={b.text} color={b.color} bg={b.bg} />)}
+              </HStack> : null}
+            </VStack>
+            {selectedShift ? <ShiftBadge shift={selectedShift} width={52} height={24} font={12} insetText /> : null}
           </HStack>
-          {rows.map(row => <HStack spacing={0} frame={{ maxWidth: 'infinity' }}>
-            {row.map(d => <DayCell d={d} month={view.month} today={todayKey} selected={selectedKey}
-              holidays={holidays} settings={settings} shifts={shiftState.config} onSelect={setSelected} />)}
-          </HStack>)}
-        </VStack>
-        {selectedShift ? <HStack spacing={4}>
-          <Text font={14} foregroundStyle="secondaryLabel">{selectedText}</Text>
-          <ShiftBadge shift={selectedShift} width={48} height={18} font={11} />
-        </HStack> : <Text font={14} foregroundStyle="secondaryLabel">{selectedText}</Text>}
+        </Card>
       </VStack>
     </ScrollView>
   </NavigationStack>

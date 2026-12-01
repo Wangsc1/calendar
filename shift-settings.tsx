@@ -1,4 +1,4 @@
-import { Button, Circle, EditButton, ForEach, HStack, Image, List, Picker, RoundedRectangle, Section, Spacer, Text, TextField, VStack, Widget, ZStack, useMemo, useObservable, useState } from 'scripting'
+import { Button, Capsule, Circle, EditButton, ForEach, HStack, Image, List, Picker, RoundedRectangle, Section, Spacer, Text, TextField, VStack, Widget, ZStack, useMemo, useObservable, useState } from 'scripting'
 import type { Observable, VirtualNode } from 'scripting'
 import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS } from './shifts'
 import { ShiftBadge } from './shift-badge'
@@ -42,8 +42,14 @@ function ShiftAppearance({ shift, onChanged }: { shift: Shift; onChanged: (updat
       })}
       <Spacer />
       <Button buttonStyle="plain" action={() => setColorsExpanded(!colorsExpanded)}>
-        <Image systemName={colorsExpanded ? 'chevron.up' : 'chevron.down'} font={13} fontWeight="semibold" foregroundStyle="secondaryLabel"
-          frame={{ width: 44, height: 32 }} />
+        <ZStack frame={{ width: 48, height: 28 }}>
+          <Capsule fill="tertiarySystemFill" frame={{ width: 48, height: 28 }} />
+          <Circle fill={shift.color}
+            stroke={{ shapeStyle: { light: 'rgba(60, 60, 67, 0.2)', dark: 'rgba(255, 255, 255, 0.25)' }, strokeStyle: { lineWidth: 0.5 } }}
+            frame={{ width: 12, height: 12 }} position={{ x: 16, y: 14 }} />
+          <Image systemName="chevron.down" font={11} fontWeight="semibold" foregroundStyle="secondaryLabel"
+            frame={{ width: 14, height: 14 }} rotationEffect={colorsExpanded ? 180 : 0} position={{ x: 33, y: 14 }} />
+        </ZStack>
       </Button>
     </HStack>
     {colorsExpanded ? APPEARANCE_COLOR_ROWS.map(row => <HStack spacing={6} frame={{ maxWidth: 'infinity' }}>

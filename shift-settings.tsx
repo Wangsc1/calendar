@@ -1,4 +1,4 @@
-import { Button, Capsule, Circle, EditButton, ForEach, HStack, Image, List, Picker, RoundedRectangle, Section, Spacer, Text, TextField, VStack, Widget, ZStack, useMemo, useObservable, useState } from 'scripting'
+import { Button, Circle, EditButton, ForEach, HStack, Image, List, Picker, RoundedRectangle, Section, Spacer, Text, TextField, VStack, Widget, ZStack, useMemo, useObservable, useState } from 'scripting'
 import type { Observable, VirtualNode } from 'scripting'
 import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS } from './shifts'
 import { ShiftBadge } from './shift-badge'
@@ -25,7 +25,7 @@ function ColorSwatch({ color, selected, onSelect }: { color: string; selected: b
 function ShiftAppearance({ shift, onChanged }: { shift: Shift; onChanged: (update: Partial<Pick<Shift, 'name' | 'color' | 'style'>>) => void }) {
   const [colorsExpanded, setColorsExpanded] = useState(false)
   return <VStack alignment="leading" spacing={8}>
-    <HStack spacing={10}>
+    <HStack spacing={10} frame={{ height: 32 }}>
       {(['normal', 'transparent'] as ShiftStyle[]).map(style => {
         const selected = (shift.style ?? 'normal') === style
         return <Button buttonStyle="plain" action={() => onChanged({ style })}>
@@ -42,12 +42,8 @@ function ShiftAppearance({ shift, onChanged }: { shift: Shift; onChanged: (updat
       })}
       <Spacer />
       <Button buttonStyle="plain" action={() => setColorsExpanded(!colorsExpanded)}>
-        <HStack spacing={6} padding={{ top: 6, bottom: 6, leading: 10, trailing: 10 }}
-          background={<Capsule fill="tertiarySystemFill" />}>
-          <Circle fill={shift.color} stroke={{ shapeStyle: { light: 'rgba(60, 60, 67, 0.2)', dark: 'rgba(255, 255, 255, 0.25)' }, strokeStyle: { lineWidth: 0.5 } }}
-            frame={{ width: 12, height: 12 }} />
-          <Image systemName={colorsExpanded ? 'chevron.up' : 'chevron.down'} font={11} fontWeight="semibold" foregroundStyle="secondaryLabel" />
-        </HStack>
+        <Image systemName={colorsExpanded ? 'chevron.up' : 'chevron.down'} font={13} fontWeight="semibold" foregroundStyle="secondaryLabel"
+          frame={{ width: 44, height: 32 }} />
       </Button>
     </HStack>
     {colorsExpanded ? APPEARANCE_COLOR_ROWS.map(row => <HStack spacing={6} frame={{ maxWidth: 'infinity' }}>

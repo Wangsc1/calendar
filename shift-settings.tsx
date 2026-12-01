@@ -1,4 +1,4 @@
-import { Button, Capsule, Circle, EditButton, ForEach, HStack, Image, List, Picker, RoundedRectangle, Section, Spacer, Text, TextField, VStack, Widget, ZStack, useMemo, useObservable, useState } from 'scripting'
+import { Button, Capsule, Circle, EditButton, ForEach, HStack, Image, List, Picker, RoundedRectangle, ScrollView, Section, Spacer, Text, TextField, VStack, Widget, ZStack, useMemo, useObservable, useState } from 'scripting'
 import type { Observable, VirtualNode } from 'scripting'
 import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS } from './shifts'
 import { ShiftBadge } from './shift-badge'
@@ -25,10 +25,10 @@ function ColorSwatch({ color, selected, onSelect }: { color: string; selected: b
 function ShiftColorSheet({ shift, onSelect, onClose }: {
   shift: Shift; onSelect: (color: string) => void; onClose: () => void
 }) {
-  return <VStack alignment="leading" spacing={16} padding={{ top: 18, bottom: 20, leading: 16, trailing: 16 }}
+  return <VStack alignment="leading" spacing={14} padding={{ top: 18, bottom: 16, leading: 16, trailing: 16 }}
     frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'leading' }}
     background="systemGroupedBackground"
-    presentationDetents={[360, 'medium']}
+    presentationDetents={[380, 'medium']}
     presentationDragIndicator="visible">
     <HStack spacing={10} frame={{ maxWidth: 'infinity' }}>
       <ShiftBadge shift={shift} width={68} height={26} font={13} insetText />
@@ -40,15 +40,16 @@ function ShiftColorSheet({ shift, onSelect, onClose }: {
           background={<Capsule fill="tertiarySystemFill" />}>完成</Text>
       </Button>
     </HStack>
-    <VStack spacing={8} padding={12} frame={{ maxWidth: 'infinity' }}
-      background={<RoundedRectangle cornerRadius={16} fill={{ light: '#ffffff', dark: '#1c1c1e' }} />}>
-      {APPEARANCE_COLOR_ROWS.map(row => <HStack spacing={8} frame={{ maxWidth: 'infinity' }}>
-        {row.map(c => c ? <ColorSwatch color={c.value} selected={shift.color === c.value}
-          onSelect={() => onSelect(c.value)} />
-          : <Spacer frame={{ minWidth: 0, maxWidth: 'infinity', minHeight: 36, maxHeight: 36 }} />)}
-      </HStack>)}
-    </VStack>
-    <Spacer />
+    <ScrollView frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
+      <VStack spacing={8} padding={12} frame={{ maxWidth: 'infinity' }}
+        background={<RoundedRectangle cornerRadius={16} fill={{ light: '#ffffff', dark: '#1c1c1e' }} />}>
+        {APPEARANCE_COLOR_ROWS.map(row => <HStack spacing={8} frame={{ maxWidth: 'infinity' }}>
+          {row.map(c => c ? <ColorSwatch color={c.value} selected={shift.color === c.value}
+            onSelect={() => onSelect(c.value)} />
+            : <Spacer frame={{ minWidth: 0, maxWidth: 'infinity', minHeight: 36, maxHeight: 36 }} />)}
+        </HStack>)}
+      </VStack>
+    </ScrollView>
   </VStack>
 }
 function ShiftAppearance({ shift, onChanged, onOpenPalette }: {
@@ -87,30 +88,48 @@ function ShiftAppearance({ shift, onChanged, onOpenPalette }: {
 // EditMode是宿主全局，不从scripting导入以免遮蔽它；旧宿主保留真正EditButton。
 const CUSTOM_SHIFT_SORT = typeof useObservable === 'function' && typeof EditMode !== 'undefined' && EditMode != null
   && typeof EditMode.active === 'function' && typeof EditMode.inactive === 'function'
-type SortListProps = { render: (mode?: Observable<EditMode>, button?: VirtualNode) => VirtualNode }
+type SortRenderContext = {
+  mode?: Observable<EditMode>
+  button?: VirtualNode
+  editing: boolean
+  exitEditing: () => void
+}
+type SortListProps = { render: (ctx: SortRenderContext) => VirtualNode }
 function EditableSortList({ render }: SortListProps) {
   const [ui, setUI] = useState({ editing: false, failed: false })
+  const fallback: SortRenderContext = { editing: false, exitEditing: () => {} }
   // 固定hook次序；失败分支也不跳过初始化hook，不在渲染期setState。
   // 只兜JS同步异常，不能兜稍后的原生渲染错误。
   try {
     const mode = useObservable(() => EditMode.inactive())
-    if (ui.failed) return render()
-    return render(mode, <Button title={ui.editing ? '完成' : '编辑排序'} action={() => {
+    if (ui.failed) return render(fallback)
+    const exitEditing = () => {
       try {
-        const next = mode.value.isEditing ? EditMode.inactive() : EditMode.active()
-        mode.setValue(next)
-        // 标题通过普通state刷新，不依赖嵌套header的Observable依赖追踪。
-        setUI({ editing: next.isEditing, failed: false })
-      } catch {
-        setUI({ editing: false, failed: true })
-      }
-    }} />)
+        if (mode.value.isEditing) mode.setValue(EditMode.inactive())
+      } catch { /* ignore */ }
+      if (ui.editing) setUI({ editing: false, failed: false })
+    }
+    return render({
+      mode,
+      editing: ui.editing,
+      exitEditing,
+      button: <Button title={ui.editing ? '完成' : '编辑排序'} action={() => {
+        try {
+          const next = mode.value.isEditing ? EditMode.inactive() : EditMode.active()
+          mode.setValue(next)
+          // 标题通过普通state刷新，不依赖嵌套header的Observable依赖追踪。
+          setUI({ editing: next.isEditing, failed: false })
+        } catch {
+          setUI({ editing: false, failed: true })
+        }
+      }} />,
+    })
   } catch {
-    return render()
+    return render(fallback)
   }
 }
 function SortList({ render }: SortListProps) {
-  return CUSTOM_SHIFT_SORT ? <EditableSortList render={render} /> : render()
+  return CUSTOM_SHIFT_SORT ? <EditableSortList render={render} /> : render({ editing: false, exitEditing: () => {} })
 }
 
 type DeleteRequest = { shift: Shift; handled: boolean }
@@ -124,6 +143,7 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
   const [palette] = useState<{ presented: boolean }>({ presented: false })
   const [paletteShiftId, setPaletteShiftId] = useState<string | null>(null)
   const [palettePresented, setPalettePresented] = useState(false)
+  const [sorting] = useState<{ editing: boolean; exit: () => void }>({ editing: false, exit: () => {} })
   // 更新稳定会话后再重绘；旧onDisappear闭包也会读取最新输入，不用effect清理保存。
   const setDraft = (value: ShiftSettings) => { editor.draft = orderedShiftDraft(value); applyDraft(editor.draft) }
   const showPalette = (presented: boolean) => {
@@ -132,7 +152,7 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
     if (!presented) setPaletteShiftId(null)
   }
   const openPalette = (shiftId: string) => {
-    if (!editor.visible || deletion.presented || palette.presented) return
+    if (!editor.visible || sorting.editing || deletion.presented || palette.presented) return
     setPaletteShiftId(shiftId)
     showPalette(true)
   }
@@ -149,6 +169,7 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
     setDraft({ ...editor.draft, shifts: next })
   }
   const editShift = (id: string, update: Partial<Pick<Shift, 'name' | 'color' | 'style'>>) => {
+    if (sorting.editing && update.name === undefined) return
     setDraft({ ...editor.draft, shifts: editor.draft.shifts.map(s => s.id === id ? { ...s, ...update } : s) })
   }
   const showDeleteConfirmation = (presented: boolean) => {
@@ -156,7 +177,7 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
     setDeletePresented(presented)
   }
   const requestDelete = (shift: Shift) => {
-    if (deletion.presented || palette.presented || !editor.visible || !editor.draft.shifts.includes(shift)) return
+    if (sorting.editing || deletion.presented || palette.presented || !editor.visible || !editor.draft.shifts.includes(shift)) return
     if (editor.draft.shifts.length <= 1) { setNotice('至少需保留一个班次。'); return }
     const request: DeleteRequest = { shift, handled: false }
     deletion.current = request
@@ -174,13 +195,14 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
   }
   const leave = () => {
     if (deletion.presented || palette.presented || !editor.visible) return
+    sorting.exit()
     editor.visible = false
     const previous = editor.saved, result = commitShiftEditor(editor)
     if (result.state !== previous) onSaved(result.state)
     if (result.changed) Widget.reloadAll()
     if (result.error) void Dialog.alert({ title: '倒班设置未保存', message: result.error })
   }
-  // 弹窗与半屏色板开关不改变班次与行高：复用ForEach与构建回调，行由宿主按需构建。
+  // 弹窗、半屏色板及排序开关均不重建ForEach，行由宿主按需构建，保留稳定拖动动画。
   const shiftRows = useMemo(() => {
     return <ForEach count={draft.shifts.length} onMove={moveShifts} itemBuilder={i => {
       const s = draft.shifts[i]
@@ -198,51 +220,56 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
     }} />
   }, [draft.shifts, editor])
   const paletteShift = paletteShiftId ? draft.shifts.find(s => s.id === paletteShiftId) ?? null : null
-  const renderList: SortListProps['render'] = (mode, button = <EditButton />) => <List
-    environments={mode ? { editMode: mode } : undefined}
-    navigationTitle="倒班设置" navigationBarTitleDisplayMode="inline" listStyle="insetGroup"
-    scrollContentBackground="hidden" background="systemGroupedBackground"
-    onAppear={() => { editor.visible = true; setDraft(editor.draft); setNotice(editor.saved.error || '') }}
-    onDisappear={leave}
-    // 色板半屏弹窗与删除确认框均绑定在稳定的页面List，行高恒定、不触发行重建或胶囊跳动。
-    sheet={{
-      isPresented: palettePresented && paletteShift !== null,
-      onChanged: showPalette,
-      content: paletteShift
-        ? <ShiftColorSheet shift={paletteShift} onSelect={color => editShift(paletteShift.id, { color })} onClose={() => showPalette(false)} />
-        : <VStack />,
-    }}
-    alert={{
-      title: deleteRequest ? `删除“${deleteRequest.shift.name}”？` : '删除班次？',
-      isPresented: deletePresented, onChanged: showDeleteConfirmation,
-      message: <Text>会删除该班次；其余班次按列表顺序每天一班循环，返回保存后从当天第一班重新起算。</Text>,
-      actions: <>
-        <Button title="删除" role="destructive" action={() => { if (deleteRequest) finishDelete(deleteRequest, true) }} />
-        <Button title="取消" role="cancel" action={() => { if (deleteRequest) finishDelete(deleteRequest, false) }} />
-      </>,
-    }}>
-    <Section header={<Text>倒班显示</Text>}>
-      <Picker title="倒班显示" pickerStyle="segmented" value={draft.enabled ? 1 : 0}
-        onChanged={(value: number) => setDraft({ ...editor.draft, enabled: value === 1 })}>
-        <Text tag={0}>关闭</Text><Text tag={1}>开启</Text>
-      </Picker>
-      {notice ? <Text font={13} foregroundStyle="systemOrange">{notice}</Text> : null}
-    </Section>
-    <Section header={<HStack frame={{ maxWidth: 'infinity' }}><Text>班次设置</Text><Spacer />{button}</HStack>}
-      footer={<Text>班次循环按照以上排序从当日开始循环</Text>}>
-      {shiftRows}
-      <Button action={() => {
-        if (editor.draft.shifts.length >= MAX_SHIFTS) { void Dialog.alert({ message: '最多12种班次。' }); return }
-        const id = allocateShiftId(editor)
-        // 新班次使用会话递增ID追加到每日循环，避免同轮删除后再新建复用旧ID导致漏算结构变更。
-        setDraft({ ...editor.draft, shifts: [...editor.draft.shifts, { id, name: '', color: SHIFT_COLORS[0].value, style: 'normal' }] })
+  const renderList: SortListProps['render'] = ({ mode, button = <EditButton />, editing, exitEditing }) => {
+    sorting.editing = editing
+    sorting.exit = exitEditing
+    return <List
+      environments={mode ? { editMode: mode } : undefined}
+      navigationTitle="倒班设置" navigationBarTitleDisplayMode="inline" listStyle="insetGroup"
+      scrollContentBackground="hidden" background="systemGroupedBackground"
+      onAppear={() => { editor.visible = true; setDraft(editor.draft); setNotice(editor.saved.error || '') }}
+      onDisappear={leave}
+      // 色板半屏弹窗与删除确认框均绑定在稳定的页面List，行高恒定、不触发行重建或胶囊跳动。
+      sheet={{
+        isPresented: palettePresented && paletteShift !== null,
+        onChanged: showPalette,
+        content: paletteShift
+          ? <ShiftColorSheet shift={paletteShift} onSelect={color => editShift(paletteShift.id, { color })} onClose={() => showPalette(false)} />
+          : <VStack />,
+      }}
+      alert={{
+        title: deleteRequest ? `删除“${deleteRequest.shift.name}”？` : '删除班次？',
+        isPresented: deletePresented, onChanged: showDeleteConfirmation,
+        message: <Text>会删除该班次；其余班次按列表顺序每天一班循环，返回保存后从当天第一班重新起算。</Text>,
+        actions: <>
+          <Button title="删除" role="destructive" action={() => { if (deleteRequest) finishDelete(deleteRequest, true) }} />
+          <Button title="取消" role="cancel" action={() => { if (deleteRequest) finishDelete(deleteRequest, false) }} />
+        </>,
       }}>
-        <HStack spacing={8}>
-          <Image systemName="plus.circle.fill" foregroundStyle="systemBlue" />
-          <Text foregroundStyle="systemBlue" fontWeight="medium">新建班次</Text>
-        </HStack>
-      </Button>
-    </Section>
-  </List>
+      <Section header={<Text>倒班显示</Text>}>
+        <Picker title="倒班显示" pickerStyle="segmented" value={draft.enabled ? 1 : 0}
+          onChanged={(value: number) => setDraft({ ...editor.draft, enabled: value === 1 })}>
+          <Text tag={0}>关闭</Text><Text tag={1}>开启</Text>
+        </Picker>
+        {notice ? <Text font={13} foregroundStyle="systemOrange">{notice}</Text> : null}
+      </Section>
+      <Section header={<HStack frame={{ maxWidth: 'infinity' }}><Text>班次设置</Text><Spacer />{button}</HStack>}
+        footer={<Text>班次循环按照以上排序从当日开始循环</Text>}>
+        {shiftRows}
+        <Button opacity={editing ? 0.4 : 1} action={() => {
+          if (sorting.editing) return
+          if (editor.draft.shifts.length >= MAX_SHIFTS) { void Dialog.alert({ message: '最多12种班次。' }); return }
+          const id = allocateShiftId(editor)
+          // 新班次使用会话递增ID追加到每日循环，避免同轮删除后再新建复用旧ID导致漏算结构变更。
+          setDraft({ ...editor.draft, shifts: [...editor.draft.shifts, { id, name: '', color: SHIFT_COLORS[0].value, style: 'normal' }] })
+        }}>
+          <HStack spacing={8}>
+            <Image systemName="plus.circle.fill" foregroundStyle="systemBlue" />
+            <Text foregroundStyle="systemBlue" fontWeight="medium">新建班次</Text>
+          </HStack>
+        </Button>
+      </Section>
+    </List>
+  }
   return <SortList render={renderList} />
 }

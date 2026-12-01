@@ -1,5 +1,6 @@
 import { Button, Capsule, Circle, GeometryReader, HStack, Image, List, Navigation, NavigationLink, NavigationStack, Picker, Rectangle, RoundedRectangle, Script, ScrollView, Section, Spacer, Text, VStack, Widget, ZStack, gradient, useEffect, useMemo, useState } from 'scripting'
-import { Appearance, CivilDate, MAX_YEAR, MIN_YEAR, WEEKDAY_NAMES, chinaToday, clampCalendarDate, dateKey, dayDiff, dayInfo, inCalendarRange, isWeekend, layoutDates, monthGrid, readAppearance, saveAppearance, normalizeAppearance, weekOrder } from './calendar'
+import type { VirtualNode } from 'scripting'
+import { Appearance, CivilDate, MAX_YEAR, MIN_YEAR, WEEKDAY_NAMES, addDays, chinaToday, clampCalendarDate, dateKey, dayDiff, dayInfo, inCalendarRange, isWeekend, layoutDates, monthGrid, readAppearance, saveAppearance, normalizeAppearance, weekOrder } from './calendar'
 import { HolidayResult, holidayOn, loadHoliday, scriptingHolidayIO } from './holidays'
 import { VERSION } from './version'
 import { ShiftRead, ShiftSettings, readShifts, shiftOn } from './shifts'
@@ -9,6 +10,13 @@ import { ShiftEditor, createShiftEditor } from './shift-editor'
 import { CALENDAR_TODAY_CORNER } from './calendar-geometry'
 import { HOME_CELL_HEIGHT, homeCellLayout } from './home-cell-layout'
 import { shiftLabelFont, shiftPaint } from './shift-style'
+
+declare const AppEvents: {
+  scenePhase?: {
+    addListener?: (listener: (phase: string) => void) => void
+    removeListener?: (listener: (phase: string) => void) => void
+  }
+} | undefined
 
 const CARD_BG = { light: '#ffffff', dark: '#1c1c1e' }
 const CARD_BORDER = { light: 'rgba(60, 60, 67, 0.08)', dark: 'rgba(255, 255, 255, 0.08)' }
@@ -35,7 +43,7 @@ function persist(next: Appearance, apply: (value: Appearance) => void): boolean 
 }
 function Card({ padding = 16, children }: {
   padding?: number | { top?: number; bottom?: number; leading?: number; trailing?: number }
-  children?: any
+  children?: VirtualNode | VirtualNode[]
 }) {
   return <VStack alignment="leading" spacing={0} padding={padding} frame={{ maxWidth: 'infinity', alignment: 'leading' }}
     background={<RoundedRectangle cornerRadius={18} fill={CARD_BG} stroke={{ shapeStyle: CARD_BORDER, strokeStyle: { lineWidth: 0.5 } }} />}
@@ -58,6 +66,19 @@ function relativeDayLabel(from: CivilDate, to: CivilDate): string {
   if (diff === 2) return '后天'
   if (diff === -2) return '前天'
   return diff > 0 ? `${diff}天后` : `${Math.abs(diff)}天前`
+}
+function normalizeFestivalName(name: string): string {
+  return name.replace(/\([^)]*\)/g, '').replace(/节$/, '').trim()
+}
+function sameFestival(holidayName: string, festivalName: string): boolean {
+  if (holidayName.includes(festivalName) || festivalName.includes(holidayName)) return true
+  const a = normalizeFestivalName(holidayName), b = normalizeFestivalName(festivalName)
+  return Boolean(a && b && (a === b || a.includes(b) || b.includes(a)))
+}
+function msUntilNextChinaDay(now = new Date()): number {
+  const next = addDays(chinaToday(now), 1)
+  const targetUtc = Date.UTC(next.year, next.month - 1, next.day) - 8 * 3600000 + 500
+  return Math.max(1000, Math.min(86460000, targetUtc - now.getTime()))
 }
 function RowLabel({ title, symbol, color }: { title: string; symbol: string; color: string }) {
   return <HStack spacing={12}>
@@ -200,7 +221,8 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   initialSettings: Appearance; initialShifts: ShiftRead; initialEditor: ShiftEditor
 }) {
   const dismiss = Navigation.useDismiss()
-  const today = chinaToday(), todayKey = dateKey(today), safeToday = clampCalendarDate(today)
+  const [today, setToday] = useState(chinaToday())
+  const todayKey = dateKey(today), safeToday = clampCalendarDate(today)
   const [settings, setSettings] = useState(initialSettings)
   const [view, setView] = useState<CivilDate>({ year: safeToday.year, month: safeToday.month, day: 1 })
   const [selected, setSelected] = useState<CivilDate>(safeToday)
@@ -208,6 +230,55 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   const [holidaySession] = useState({ firstLoad: true })
   const [shiftState, setShiftState] = useState(initialShifts)
   const [shiftEditor] = useState(initialEditor)
+  const [clock] = useState({
+    todayKey,
+    safeTodayKey: dateKey(safeToday),
+    selectedKey: dateKey(safeToday),
+    viewYm: `${safeToday.year}-${safeToday.month}`,
+  })
+  clock.todayKey = todayKey
+  clock.safeTodayKey = dateKey(safeToday)
+  clock.selectedKey = dateKey(selected)
+  clock.viewYm = `${view.year}-${view.month}`
+
+  // 跨北京时间午夜或从后台唤醒跨日时自动更新“今天”；若此前正停留在旧今天则同步跟进选中与月份。
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const syncToday = () => {
+      const next = chinaToday(), nextKey = dateKey(next)
+      if (nextKey === clock.todayKey) return
+      const prevSafeKey = clock.safeTodayKey
+      const nextSafe = clampCalendarDate(next)
+      const wasOnToday = clock.selectedKey === prevSafeKey
+      setToday(next)
+      if (wasOnToday) {
+        setSelected(nextSafe)
+        setView({ year: nextSafe.year, month: nextSafe.month, day: 1 })
+      }
+      Widget.reloadAll()
+    }
+    const schedule = () => {
+      if (timer !== null) clearTimeout(timer)
+      timer = setTimeout(() => {
+        syncToday()
+        schedule()
+      }, msUntilNextChinaDay())
+    }
+    schedule()
+    const onPhase = (phase: string) => {
+      if (phase === 'active') {
+        syncToday()
+        schedule()
+      }
+    }
+    const phaseEvents = typeof AppEvents !== 'undefined' ? AppEvents?.scenePhase : undefined
+    phaseEvents?.addListener?.(onPhase)
+    return () => {
+      if (timer !== null) clearTimeout(timer)
+      phaseEvents?.removeListener?.(onPhase)
+    }
+  }, [])
+
   const days = useMemo(() => monthGrid(view, settings.weekStart), [view.year, view.month, settings.weekStart])
   const viewYears = useMemo(() => Array.from(new Set(days.filter(inCalendarRange).map(d => d.year))), [days])
   const viewYearKey = viewYears.join(',')
@@ -242,7 +313,8 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
     setView(next)
   }
   const jumpToday = () => {
-    const current = clampCalendarDate(chinaToday())
+    const now = chinaToday(), current = clampCalendarDate(now)
+    if (dateKey(now) !== todayKey) setToday(now)
     setView({ year: current.year, month: current.month, day: 1 })
     setSelected(current)
   }
@@ -263,7 +335,7 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
     })
   }
   for (const fest of info.festivals) {
-    if (selectedHoliday && selectedHoliday.name.includes(fest)) continue
+    if (selectedHoliday && sameFestival(selectedHoliday.name, fest)) continue
     detailBadges.push({
       text: fest,
       color: { light: '#cf383a', dark: '#ff7b7c' },

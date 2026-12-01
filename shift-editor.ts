@@ -31,19 +31,14 @@ export function createShiftEditor(state: ShiftRead): ShiftEditor {
   }
 }
 export function allocateShiftId(editor: ShiftEditor): string {
-  let n = Math.max(1, editor.nextShiftSeq, maxShiftSeq(editor.saved.config) + 1, maxShiftSeq(editor.draft) + 1)
+  const n = Math.max(1, editor.nextShiftSeq, maxShiftSeq(editor.saved.config) + 1, maxShiftSeq(editor.draft) + 1)
   if (n <= 9999) {
     editor.nextShiftSeq = n + 1
     return `s${n}`
   }
-  const reserved = new Set([...editor.saved.config.shifts.map(s => s.id), ...editor.draft.shifts.map(s => s.id)])
-  n = 1
-  while (reserved.has(`s${n}`) && n < 9999) n++
-  if (editor.draft.shifts.some(s => s.id === `s${n}`)) {
-    n = 1
-    while (editor.draft.shifts.some(s => s.id === `s${n}`)) n++
-  }
-  return `s${n}`
+  let fallback = 1
+  while (editor.draft.shifts.some(s => s.id === `s${fallback}`)) fallback++
+  return `s${fallback}`
 }
 // 只改变设置草稿的每日循环；读取历史存储不会转换或写入。
 export function orderedShiftDraft(config: ShiftSettings): ShiftSettings {

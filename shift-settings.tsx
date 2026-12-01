@@ -1,4 +1,4 @@
-import { Button, Capsule, Circle, EditButton, ForEach, HStack, Image, List, Picker, RoundedRectangle, Section, Spacer, Text, TextField, VStack, Widget, ZStack, useMemo, useObservable, useState } from 'scripting'
+import { Button, Circle, EditButton, ForEach, HStack, Image, List, Picker, RoundedRectangle, Section, Spacer, SVG, Text, TextField, VStack, Widget, ZStack, useMemo, useObservable, useState } from 'scripting'
 import type { Observable, VirtualNode } from 'scripting'
 import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS } from './shifts'
 import { ShiftBadge } from './shift-badge'
@@ -22,10 +22,19 @@ function ColorSwatch({ color, selected, onSelect }: { color: string; selected: b
     </ZStack>
   </Button>
 }
+// 将胶囊底、颜色圆点与箭头绘制为单张3x高清位图，彻底避免SwiftUI List行高动画中多子视图分离或跳动。
+function palettePillSVG(color: string, expanded: boolean, theme: 'light' | 'dark'): string {
+  const safeColor = /^#[0-9a-fA-F]{6}$/.test(color) ? color : '#8cbf60'
+  const bg = theme === 'light' ? '#ececf0' : '#2c2c2e'
+  const dotStroke = theme === 'light' ? 'rgba(60,60,67,0.22)' : 'rgba(255,255,255,0.26)'
+  const arrow = theme === 'light' ? '#6c6c70' : '#aeaeb2'
+  const path = expanded ? 'M29.5 15.8 L33.5 11.8 L37.5 15.8' : 'M29.5 12.2 L33.5 16.2 L37.5 12.2'
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="84" viewBox="0 0 48 28"><rect x="0" y="0" width="48" height="28" rx="14" fill="${bg}"/><circle cx="16" cy="14" r="6" fill="${safeColor}" stroke="${dotStroke}" stroke-width="0.6"/><path d="${path}" fill="none" stroke="${arrow}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+}
 function ShiftAppearance({ shift, onChanged }: { shift: Shift; onChanged: (update: Partial<Pick<Shift, 'name' | 'color' | 'style'>>) => void }) {
   const [colorsExpanded, setColorsExpanded] = useState(false)
   return <VStack alignment="leading" spacing={8}>
-    <HStack spacing={10} frame={{ height: 32 }}>
+    <HStack spacing={10} frame={{ maxWidth: 'infinity', height: 32 }}>
       {(['normal', 'transparent'] as ShiftStyle[]).map(style => {
         const selected = (shift.style ?? 'normal') === style
         return <Button buttonStyle="plain" action={() => onChanged({ style })}>
@@ -41,22 +50,20 @@ function ShiftAppearance({ shift, onChanged }: { shift: Shift; onChanged: (updat
         </Button>
       })}
       <Spacer />
-      <Button buttonStyle="plain" action={() => setColorsExpanded(!colorsExpanded)}>
-        <ZStack frame={{ width: 48, height: 28 }}>
-          <Capsule fill="tertiarySystemFill" frame={{ width: 48, height: 28 }} />
-          <Circle fill={shift.color}
-            stroke={{ shapeStyle: { light: 'rgba(60, 60, 67, 0.2)', dark: 'rgba(255, 255, 255, 0.25)' }, strokeStyle: { lineWidth: 0.5 } }}
-            frame={{ width: 12, height: 12 }} position={{ x: 16, y: 14 }} />
-          <Image systemName="chevron.down" font={11} fontWeight="semibold" foregroundStyle="secondaryLabel"
-            frame={{ width: 14, height: 14 }} rotationEffect={colorsExpanded ? 180 : 0} position={{ x: 33, y: 14 }} />
-        </ZStack>
+      <Button buttonStyle="plain" frame={{ width: 48, height: 32 }} action={() => setColorsExpanded(!colorsExpanded)}>
+        <SVG code={{
+          light: palettePillSVG(shift.color, colorsExpanded, 'light'),
+          dark: palettePillSVG(shift.color, colorsExpanded, 'dark'),
+        }} resizable renderingMode="original" antialiased frame={{ width: 48, height: 28 }} />
       </Button>
     </HStack>
-    {colorsExpanded ? APPEARANCE_COLOR_ROWS.map(row => <HStack spacing={6} frame={{ maxWidth: 'infinity' }}>
-      {row.map(c => c ? <ColorSwatch color={c.value} selected={shift.color === c.value}
-        onSelect={() => onChanged({ color: c.value })} />
-        : <Spacer frame={{ minWidth: 0, maxWidth: 'infinity', minHeight: 30, maxHeight: 30 }} />)}
-    </HStack>) : null}
+    {colorsExpanded ? <VStack spacing={6} frame={{ maxWidth: 'infinity' }}>
+      {APPEARANCE_COLOR_ROWS.map(row => <HStack spacing={6} frame={{ maxWidth: 'infinity' }}>
+        {row.map(c => c ? <ColorSwatch color={c.value} selected={shift.color === c.value}
+          onSelect={() => onChanged({ color: c.value })} />
+          : <Spacer frame={{ minWidth: 0, maxWidth: 'infinity', minHeight: 30, maxHeight: 30 }} />)}
+      </HStack>)}
+    </VStack> : null}
   </VStack>
 }
 

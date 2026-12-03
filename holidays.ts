@@ -68,6 +68,58 @@ export function holidayOn(d: CivilDate, results: HolidayResult[]): HolidayDay | 
   const data = results.find(r => r.data?.year === d.year)?.data
   return data ? holidayMap(data).get(dateKey(d)) : undefined
 }
+export const HOLIDAY_KEY_PREFIX = 'calendar.holiday.v1.'
+export type HolidayCacheSummary = { years: number[]; totalDays: number; latestAt: number }
+
+export function readHolidayCacheSummary(): HolidayCacheSummary {
+  const years: number[] = []
+  let totalDays = 0
+  let latestAt = 0
+  try {
+    const keys = typeof Storage !== 'undefined' && typeof Storage.keys === 'function' ? Storage.keys() : []
+    for (const key of keys) {
+      const m = /^calendar\.holiday\.v1\.(\d{4})$/.exec(key)
+      if (!m) continue
+      const year = Number(m[1])
+      try {
+        const entry = Storage.get<{ data?: unknown; at?: number }>(key)
+        if (!entry) continue
+        const valid = validateHoliday(entry.data, year)
+        years.push(year)
+        totalDays += valid.days.length
+        if (typeof entry.at === 'number' && Number.isFinite(entry.at) && entry.at > latestAt) {
+          latestAt = entry.at
+        }
+      } catch { /* 跳过损坏的缓存条目 */ }
+    }
+  } catch { /* 存储不可枚举时返回空统计 */ }
+  years.sort((a, b) => a - b)
+  return { years, totalDays, latestAt }
+}
+
+export function builtinHolidayFor(year: number): HolidayResult {
+  return year === 2026
+    ? { data: validateHoliday(builtin2026, 2026), source: '2026年已核实内置', changed: false }
+    : { data: null, source: `${year}年休班未取得`, changed: false }
+}
+
+export function clearHolidayCaches(): number {
+  let removed = 0
+  try {
+    const keys = typeof Storage !== 'undefined' && typeof Storage.keys === 'function' ? Storage.keys() : []
+    for (const key of keys) {
+      if (!key.startsWith(HOLIDAY_KEY_PREFIX)) continue
+      try {
+        if (typeof Storage.remove === 'function') {
+          Storage.remove(key)
+          removed++
+        }
+      } catch { /* 忽略单键移除失败 */ }
+    }
+  } catch { /* 存储不可访问 */ }
+  return removed
+}
+
 export const scriptingHolidayIO: HolidayIO = {
   get: key => Storage.get<unknown>(key),
   set: (key, value) => Storage.set(key, value),

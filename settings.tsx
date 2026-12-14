@@ -1,0 +1,257 @@
+import { Button, Capsule, HStack, Image, List, NavigationLink, Picker, ProgressView, RoundedRectangle, Section, Spacer, Text, VStack, Widget, ZStack, useEffect, useMemo, useState } from 'scripting'
+import type { VirtualNode } from 'scripting'
+import { Appearance, WEEKDAY_NAMES, chinaToday, saveAppearance, normalizeAppearance } from './calendar'
+import { HolidayCacheSummary, HolidayResult, readHolidayCacheSummary } from './holidays'
+import type { HolidayReport } from './home-holidays'
+import { ShiftSettingsPage } from './shift-settings'
+import type { ShiftRead } from './shifts'
+import type { ShiftEditor } from './shift-editor'
+import { VERSION } from './version'
+import { toastContent, ToastState, ToastType } from './toast'
+import { requestWidgetRefresh } from './widget-refresh'
+
+const SOFT_BG = {
+  blue: { light: 'rgba(0, 122, 255, 0.12)', dark: 'rgba(10, 132, 255, 0.22)' },
+  green: { light: 'rgba(52, 199, 89, 0.13)', dark: 'rgba(48, 209, 88, 0.22)' },
+  orange: { light: 'rgba(255, 149, 0, 0.13)', dark: 'rgba(255, 159, 10, 0.22)' },
+  red: { light: 'rgba(231, 71, 72, 0.13)', dark: 'rgba(255, 69, 58, 0.22)' },
+  teal: { light: 'rgba(48, 176, 199, 0.13)', dark: 'rgba(64, 200, 224, 0.22)' },
+} as const
+
+function formatSyncTime(ts: number, now = Date.now()): string {
+  if (!ts || !Number.isFinite(ts)) return ''
+  const diff = Math.max(0, now - ts)
+  if (diff < 60000) return '刚刚'
+  if (diff < 3600000) return `${Math.floor(diff / 60000)}分钟前`
+  const d = new Date(ts + 8 * 3600000)
+  const pad2 = (n: number) => String(n).padStart(2, '0')
+  const today = chinaToday(new Date(now))
+  const hm = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`
+  if (d.getUTCFullYear() === today.year && d.getUTCMonth() + 1 === today.month && d.getUTCDate() === today.day) {
+    return `今天 ${hm}`
+  }
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${hm}`
+}
+function formatCacheSummary(summary: HolidayCacheSummary): string {
+  if (!summary.readable) return '读取失败'
+  if (!summary.years.length) return '暂无缓存'
+  if (summary.years.length === 1) return `${summary.years[0]}年 · ${summary.totalDays}条`
+  return `${summary.years.length} 年 · ${summary.totalDays}条`
+}
+function SettingIconRow({
+  icon, title, subtitle, trailing, trailingNode, fgColor, bgColor, showChevron = false,
+}: {
+  icon: string; title: string; subtitle?: string; trailing?: string
+  trailingNode?: VirtualNode; fgColor: string
+  bgColor: { light: string; dark: string }; showChevron?: boolean
+}) {
+  return <HStack alignment="center" spacing={12} padding={{ top: 3, bottom: 3 }}>
+    <ZStack alignment="center" frame={{ width: 32, height: 32 }}
+      background={<RoundedRectangle cornerRadius={8.5} fill={bgColor} />} fixedSize>
+      <Image systemName={icon} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
+    </ZStack>
+    <VStack alignment="leading" spacing={2}>
+      <Text font={15} fontWeight="medium" foregroundStyle="label" lineLimit={1}>{title}</Text>
+      {subtitle ? <Text font={12} foregroundStyle="secondaryLabel" lineLimit={1}>{subtitle}</Text> : null}
+    </VStack>
+    <Spacer />
+    {trailingNode ?? (trailing ? <Text font={13} foregroundStyle="secondaryLabel" lineLimit={1}>{trailing}</Text> : null)}
+    {showChevron ? <Image systemName="chevron.right" font={11} fontWeight="semibold" foregroundStyle="tertiaryLabel" /> : null}
+  </HStack>
+}
+function CompactIconLabel({ title, symbol, fgColor, bgColor }: {
+  title: string; symbol: string; fgColor: string; bgColor: { light: string; dark: string }
+}) {
+  return <HStack alignment="center" spacing={12}>
+    <ZStack alignment="center" frame={{ width: 30, height: 30 }}
+      background={<RoundedRectangle cornerRadius={8} fill={bgColor} />} fixedSize>
+      <Image systemName={symbol} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
+    </ZStack>
+    <Text font={15} fontWeight="medium" foregroundStyle="label">{title}</Text>
+  </HStack>
+}
+export function SettingsPage({
+  settings, setSettings, shiftState, setShiftState, shiftEditor, holidays, onRefreshHolidays, onClearHolidays,
+}: {
+  settings: Appearance; setSettings: (value: Appearance) => void
+  shiftState: ShiftRead; setShiftState: (value: ShiftRead) => void
+  shiftEditor: ShiftEditor
+  holidays: HolidayResult[]
+  onRefreshHolidays: () => Promise<HolidayReport>
+  onClearHolidays: () => HolidayReport
+}) {
+  const [toastState, setToastState] = useState<ToastState>(null)
+  const [syncing, setSyncing] = useState(false)
+  const [revision, rescan] = useState(0)
+  const [now, setNow] = useState(Date.now())
+  const [visible, setVisible] = useState(false)
+  const [lifecycle] = useState({ alive: true, busy: false, revision: 0 })
+  // 仅进页或数据变更时扫描。提示、开关和时间刷新复用统计值。
+  const cacheSummary = useMemo(() => visible ? readHolidayCacheSummary() : null, [visible, holidays, revision])
+  useEffect(() => {
+    lifecycle.alive = true
+    return () => { lifecycle.alive = false }
+  }, [])
+  useEffect(() => {
+    if (!visible || !cacheSummary?.latestAt) return
+    let timer: ReturnType<typeof setTimeout>
+    const tick = () => {
+      const time = Date.now()
+      setNow(time)
+      timer = setTimeout(tick, 60000 - Math.max(0, time - cacheSummary.latestAt) % 60000)
+    }
+    tick()
+    return () => clearTimeout(timer)
+  }, [visible, cacheSummary?.latestAt])
+  const showToast = (message: string, type: ToastType = 'info', duration = 2.5) => {
+    setToastState({ message, type, duration })
+  }
+  const handlePreviewWidget = async () => {
+    try {
+      if (typeof Widget !== 'undefined' && typeof Widget.preview === 'function') {
+        await Widget.preview({ family: 'systemMedium' })
+        return
+      }
+      showToast('当前 Scripting 版本不支持小组件预览', 'warning')
+    } catch (error) {
+      if (lifecycle.alive) showToast(`预览小组件失败：${String(error).slice(0, 80)}`, 'error')
+    }
+  }
+  const handleReloadWidgets = () => {
+    if (requestWidgetRefresh()) showToast('已请求刷新桌面小组件', 'success')
+    else showToast('未能请求刷新桌面小组件', 'error')
+  }
+  const persist = (next: Appearance, notify = false) => {
+    const value = normalizeAppearance(next)
+    if (!saveAppearance(value)) { showToast('设置未保存，请稍后重试', 'error'); return }
+    setSettings(value)
+    if (!requestWidgetRefresh()) showToast('设置已保存，未能请求刷新小组件', 'warning')
+    else if (notify) showToast('每周首日已更新并请求刷新组件', 'success')
+  }
+  const handleHolidayAction = async (clear: boolean) => {
+    if (lifecycle.busy) return
+    lifecycle.busy = true
+    try {
+      if (clear) {
+        const confirmed = await Dialog.confirm({ title: '清理假日缓存？',
+          message: '仅清理本地假日数据及重试记录。外观、倒班和 2026 年内置数据将保留。',
+          cancelLabel: '取消', confirmLabel: '清理' })
+        if (!confirmed || !lifecycle.alive) return
+      } else setSyncing(true)
+      const report = clear ? onClearHolidays() : await onRefreshHolidays()
+      if (!lifecycle.alive) return
+      rescan(++lifecycle.revision)
+      showToast(report.message, report.type, 3)
+    } catch (error) {
+      if (lifecycle.alive) showToast(`${clear ? '清理' : '同步'}失败：${String(error).slice(0, 80)}`, 'error', 3)
+    } finally {
+      lifecycle.busy = false
+      if (!clear && lifecycle.alive) setSyncing(false)
+    }
+  }
+  const shiftSummary = shiftState.error ? '待检查'
+    : shiftState.config.enabled ? `已开启 · ${shiftState.config.shifts.length}班` : '已关闭'
+  const syncTimeText = formatSyncTime(cacheSummary?.latestAt ?? 0, now)
+  const syncSubtitle = syncTimeText
+    ? `最近同步：${syncTimeText} · 2026年含内置兜底`
+    : '拉取官方休班安排 · 2026年已核实内置'
+  return <List navigationTitle="日历设置" navigationBarTitleDisplayMode="inline" listStyle="insetGroup"
+      scrollContentBackground="hidden" background="systemGroupedBackground"
+      onAppear={() => setVisible(true)} onDisappear={() => setVisible(false)}
+      toast={toastState ? {
+        isPresented: true,
+        onChanged: (presented: boolean) => { if (!presented) setToastState(null) },
+        content: toastContent(toastState.message, toastState.type),
+        duration: toastState.duration,
+        position: 'top',
+      } : undefined}>
+      <Section header={<HStack>
+        <Text>外观与排布</Text>
+        <Spacer />
+        <Text font={11} fontWeight="medium" foregroundStyle="secondaryLabel" monospacedDigit
+          padding={{ top: 2, bottom: 2, leading: 7, trailing: 7 }}
+          background={<Capsule fill="tertiarySystemFill" />}>{`v${VERSION}`}</Text>
+      </HStack>}>
+        <Picker label={<CompactIconLabel title="每周首日" symbol="calendar" fgColor="systemOrange" bgColor={SOFT_BG.orange} />}
+          pickerStyle="menu" tint="systemGray"
+          value={settings.weekStart} onChanged={(value: number) => {
+            persist({ ...settings, weekStart: value }, true)
+          }}>
+          {[1, 2, 3, 4, 5, 6, 0].map(day => <Text tag={day}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
+        </Picker>
+        <HStack>
+          <CompactIconLabel title="休班显示" symbol="briefcase.fill" fgColor="systemBlue" bgColor={SOFT_BG.blue} /><Spacer />
+          <Picker title="休班显示" pickerStyle="segmented" frame={{ width: 112 }} value={settings.holidayStyle}
+            onChanged={(value: 'text' | 'dot') => { persist({ ...settings, holidayStyle: value }) }}>
+            <Text tag="text">字</Text><Text tag="dot">点</Text>
+          </Picker>
+        </HStack>
+        <HStack>
+          <CompactIconLabel title="今日显示" symbol="circle.fill" fgColor="#e74748" bgColor={SOFT_BG.red} /><Spacer />
+          <Picker title="今日显示" pickerStyle="segmented" frame={{ width: 112 }} value={settings.todayShape}
+            onChanged={(value: 'circle' | 'square') => { persist({ ...settings, todayShape: value }) }}>
+            <Text tag="circle">圆</Text><Text tag="square">方</Text>
+          </Picker>
+        </HStack>
+      </Section>
+
+      <Section header={<Text>倒班排班</Text>}>
+        <NavigationLink destination={<ShiftSettingsPage editor={shiftEditor} onSaved={setShiftState} />}>
+          <SettingIconRow
+            icon="arrow.triangle.2.circlepath"
+            title="倒班设置"
+            subtitle="自定义班次顺序、配色与样式"
+            trailingNode={<Text font={13} foregroundStyle={shiftState.error ? 'systemOrange' : 'secondaryLabel'}>{shiftSummary}</Text>}
+            fgColor="systemGreen"
+            bgColor={SOFT_BG.green}
+          />
+        </NavigationLink>
+        {shiftState.error ? <Text font={13} foregroundStyle="systemOrange">{shiftState.error}</Text> : null}
+      </Section>
+
+      <Section header={<Text>桌面小组件</Text>}>
+        <Button buttonStyle="plain" contentShape="rect" action={() => { void handlePreviewWidget() }}>
+          <SettingIconRow
+            icon="rectangle.on.rectangle.angled"
+            title="预览桌面小组件"
+            subtitle="实时查看小号、中号、大号与锁屏效果"
+            fgColor="systemBlue"
+            bgColor={SOFT_BG.blue}
+            showChevron
+          />
+        </Button>
+        <Button buttonStyle="plain" contentShape="rect" action={handleReloadWidgets}>
+          <SettingIconRow
+            icon="arrow.clockwise.circle.fill"
+            title="立即刷新桌面小组件"
+            subtitle="将当前外观、倒班与休班同步到桌面"
+            fgColor="systemGreen"
+            bgColor={SOFT_BG.green}
+          />
+        </Button>
+      </Section>
+
+      <Section header={<Text>假日数据</Text>}>
+        <Button buttonStyle="plain" contentShape="rect" disabled={syncing} action={() => { void handleHolidayAction(false) }}>
+          <SettingIconRow
+            icon="arrow.triangle.2.circlepath"
+            title={syncing ? '正在同步假日数据…' : '立即同步假日数据'}
+            subtitle={syncSubtitle}
+            trailingNode={syncing ? <ProgressView /> : undefined}
+            fgColor="systemTeal"
+            bgColor={SOFT_BG.teal}
+          />
+        </Button>
+        <Button buttonStyle="plain" contentShape="rect" disabled={syncing} action={() => { void handleHolidayAction(true) }}>
+          <SettingIconRow
+            icon="trash.fill"
+            title="清理假日缓存"
+            subtitle="不影响外观设置、倒班配置与2026内置数据"
+            trailing={cacheSummary ? formatCacheSummary(cacheSummary) : undefined}
+            fgColor="systemOrange"
+            bgColor={SOFT_BG.orange}
+          />
+        </Button>
+      </Section>
+    </List>
+}

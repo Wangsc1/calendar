@@ -1,20 +1,27 @@
 import { Capsule, HStack, Spacer, SVG, Text, VStack, ZStack, Widget, gradient } from 'scripting'
 import { chinaToday, layoutDates, nextChinaMidnight, dayInfo, MIN_YEAR, MAX_YEAR, readAppearance, widgetLayout, WEEKDAY_NAMES } from './calendar'
-import { holidayOn, loadHoliday, scriptingHolidayIO } from './holidays'
+import { holidayOn, loadHoliday, localHoliday, scriptingHolidayIO } from './holidays'
 import { DateLabel, lightSVG, renderCalendarSVG } from './render'
 import { readShifts, shiftOn } from './shifts'
 import { ShiftBadge } from './shift-badge'
 
 async function run() {
-  const today = chinaToday(), settings = readAppearance(), mode = widgetLayout(Widget.family)
-  const shifts = readShifts().config, shift = shiftOn(today, shifts)
+  const settings = readAppearance(), mode = widgetLayout(Widget.family)
+  const shifts = readShifts().config
+  const start = chinaToday()
+  const years = [...new Set(layoutDates(start, mode, settings.weekStart).map(d => d.year))]
+  const results = await Promise.all(years.filter(y => y >= MIN_YEAR && y <= MAX_YEAR).map(async y =>
+    [y, await loadHoliday(y, scriptingHolidayIO)] as const))
+  // 联网可能跨午夜；绘制和下次刷新必须使用同一次读钟。新跨入的年份只读本地，避免再等待网络。
+  const now = new Date(), today = chinaToday(now), shift = shiftOn(today, shifts)
   const range = layoutDates(today, mode, settings.weekStart)
+  const reload = { reloadPolicy: { policy: 'after' as const, date: nextChinaMidnight(now) } }
   if (range.some(d => d.year < MIN_YEAR || d.year > MAX_YEAR)) {
-    Widget.present(<Text widgetBackground={{ light: '#ffffff', dark: '#28282a' }}>农历支持1901—2099年；当前范围超出边界</Text>)
+    Widget.present(<Text widgetBackground={{ light: '#ffffff', dark: '#28282a' }}>农历支持1901—2099年；当前范围超出边界</Text>, reload)
     return
   }
-  const years = Array.from(new Set(range.map(d => d.year)))
-  const holidays = await Promise.all(years.map(y => loadHoliday(y, scriptingHolidayIO)))
+  const byYear = new Map(results)
+  const holidays = [...new Set(range.map(d => d.year))].map(y => byYear.get(y) ?? localHoliday(y, scriptingHolidayIO))
   if (Widget.family.startsWith('accessory')) {
     const i = dayInfo(today)
     const view = Widget.family === 'accessoryInline'
@@ -28,7 +35,7 @@ async function run() {
           const summary = <Text font={11} lineLimit={2} minScaleFactor={0.8}>{`${today.month}月${today.day}日 ${i.label} ${i.footer}`}</Text>
           return shift ? <HStack spacing={3}>{summary}<ShiftBadge shift={shift} width={34} height={14} font={9} /></HStack> : summary
         })()
-    Widget.present(view, { reloadPolicy: { policy: 'after', date: nextChinaMidnight() } })
+    Widget.present(view, reload)
     return
   }
   const size = Widget.displaySize
@@ -70,7 +77,7 @@ async function run() {
         <Text font={19} foregroundStyle={{ light: '#3a3a3c', dark: '#d1d1d6' }} lineLimit={1} minScaleFactor={0.75}>{lunarInfo}</Text>
       </VStack>
       <Spacer />
-    </VStack>, { reloadPolicy: { policy: 'after', date: nextChinaMidnight() } })
+    </VStack>, reload)
     return
   }
   // 中号上下外边距由各16点缩为各12点，多出的高度分给日期行距。
@@ -88,6 +95,6 @@ async function run() {
       {labels.map(l => <Text font={l.size} fontWeight="semibold" foregroundStyle={dayColor(l.color)} lineLimit={1}
         fixedSize position={{ x: l.x, y: l.y - l.size * .35 }}>{l.text}</Text>)}
     </ZStack>
-  </VStack>, { reloadPolicy: { policy: 'after', date: nextChinaMidnight() } })
+  </VStack>, reload)
 }
 run()

@@ -1,6 +1,7 @@
-import { Button, Capsule, Circle, EditButton, ForEach, HStack, Image, List, Picker, RoundedRectangle, ScrollView, Section, Spacer, Text, TextField, VStack, Widget, ZStack, useMemo, useObservable, useState } from 'scripting'
+import { Button, Capsule, Circle, EditButton, EnvironmentValuesReader, ForEach, HStack, Image, List, Picker, RoundedRectangle, ScrollView, Section, Spacer, Text, TextField, VStack, ZStack, useMemo, useObservable, useState } from 'scripting'
 import type { Observable, VirtualNode } from 'scripting'
 import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS } from './shifts'
+import { requestWidgetRefresh } from './widget-refresh'
 import { ShiftBadge } from './shift-badge'
 import { ShiftEditor, allocateShiftId, commitShiftEditor, orderedShiftDraft } from './shift-editor'
 
@@ -52,12 +53,12 @@ function ShiftColorSheet({ shift, onSelect, onClose }: {
     </ScrollView>
   </VStack>
 }
-function ShiftAppearance({ shift, onChanged, onOpenPalette }: {
-  shift: Shift
+function ShiftAppearance({ shift, onChanged, onOpenPalette, locked }: {
+  locked: boolean; shift: Shift
   onChanged: (update: Partial<Pick<Shift, 'name' | 'color' | 'style'>>) => void
   onOpenPalette: () => void
 }) {
-  return <HStack spacing={10} frame={{ maxWidth: 'infinity', height: 32 }}>
+  return <HStack disabled={locked} opacity={locked ? 0.4 : 1} spacing={10} frame={{ maxWidth: 'infinity', height: 32 }}>
     {(['normal', 'transparent'] as ShiftStyle[]).map(style => {
       const selected = (shift.style ?? 'normal') === style
       return <Button buttonStyle="plain" action={() => onChanged({ style })}>
@@ -143,7 +144,8 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
   const [palette] = useState<{ presented: boolean }>({ presented: false })
   const [paletteShiftId, setPaletteShiftId] = useState<string | null>(null)
   const [palettePresented, setPalettePresented] = useState(false)
-  const [sorting] = useState<{ editing: boolean; exit: () => void }>({ editing: false, exit: () => {} })
+  const [legacySort, setLegacySort] = useState(false)
+  const [sorting] = useState<{ editing: boolean; isolated?: boolean; exit: () => void }>({ editing: false, exit: () => {} })
   // 更新稳定会话后再重绘；旧onDisappear闭包也会读取最新输入，不用effect清理保存。
   const setDraft = (value: ShiftSettings) => { editor.draft = orderedShiftDraft(value); applyDraft(editor.draft) }
   const showPalette = (presented: boolean) => {
@@ -199,38 +201,81 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
     editor.visible = false
     const previous = editor.saved, result = commitShiftEditor(editor)
     if (result.state !== previous) onSaved(result.state)
-    if (result.changed) Widget.reloadAll()
+    if (result.changed && !requestWidgetRefresh()) void Dialog.alert({ title: '倒班设置已保存', message: '未能请求刷新桌面小组件。' })
     if (result.error) void Dialog.alert({ title: '倒班设置未保存', message: result.error })
   }
-  // 弹窗、半屏色板及排序开关均不重建ForEach，行由宿主按需构建，保留稳定拖动动画。
-  const shiftRows = useMemo(() => {
-    return <ForEach count={draft.shifts.length} onMove={moveShifts} itemBuilder={i => {
-      const s = draft.shifts[i]
-      return <VStack key={s.id} alignment="leading" spacing={8} padding={{ top: 4, bottom: 4 }} trailingSwipeActions={{
+  const paletteShift = paletteShiftId ? draft.shifts.find(s => s.id === paletteShiftId) ?? null : null
+  // 旧宿主既不能绑定也不能读取 EditMode 时，把系统编辑按钮和可移动行隔离在独立面板。
+  const showLegacySort = (open: boolean) => {
+    sorting.isolated = open
+    sorting.editing = open
+    setLegacySort(open)
+  }
+  // 同一班次列表仅为普通、锁定和系统编辑态各准备一个惰性行构建器。
+  // 弹窗开关等无关状态更新复用既有 ForEach，拖动仍直接由 List 接管。
+  const rows = useMemo(() => {
+    const row = (s: Shift, i: number, locked: boolean) => <VStack key={s.id} alignment="leading" spacing={8}
+      padding={{ top: 4, bottom: 4 }} trailingSwipeActions={locked ? undefined : {
         allowsFullSwipe: false,
         actions: [<Button title="删除班次" tint="red" action={() => requestDelete(s)} />],
       }}>
-        <HStack spacing={10}>
-          <RoundedRectangle cornerRadius={2} fill={s.color} frame={{ width: 4, height: 20 }} />
-          <TextField title={`班次${i + 1}`} value={s.name} prompt="请输入班次名称"
-            onChanged={(name: string) => editShift(s.id, { name })} />
-        </HStack>
-        <ShiftAppearance shift={s} onChanged={update => editShift(s.id, update)} onOpenPalette={() => openPalette(s.id)} />
-      </VStack>
-    }} />
+      <HStack spacing={10}>
+        <RoundedRectangle cornerRadius={2} fill={s.color} frame={{ width: 4, height: 20 }} />
+        <TextField title={`班次${i + 1}`} value={s.name} prompt="请输入班次名称"
+          onChanged={(name: string) => editShift(s.id, { name })} />
+      </HStack>
+      <ShiftAppearance shift={s} locked={locked} onChanged={update => { if (!locked) editShift(s.id, update) }}
+        onOpenPalette={() => { if (!locked) openPalette(s.id) }} />
+    </VStack>
+    const build = (state: 'normal' | 'locked' | 'system') => <ForEach count={draft.shifts.length}
+      onMove={moveShifts} itemBuilder={i => {
+        const s = draft.shifts[i]
+        if (state !== 'system') return row(s, i, state === 'locked')
+        return <EnvironmentValuesReader keys={['editMode']}>{env => row(s, i, Boolean(env.editMode?.isEditing))}</EnvironmentValuesReader>
+      }} />
+    return { normal: build('normal'), locked: build('locked'), system: build('system') }
   }, [draft.shifts, editor])
-  const paletteShift = paletteShiftId ? draft.shifts.find(s => s.id === paletteShiftId) ?? null : null
-  const renderList: SortListProps['render'] = ({ mode, button = <EditButton />, editing, exitEditing }) => {
-    sorting.editing = editing
+  const renderList: SortListProps['render'] = ({ mode, button, editing, exitEditing }) => {
+    const readSystemMode = !mode && typeof EnvironmentValuesReader === 'function'
+    const isolated = !mode && !readSystemMode
+    sorting.editing = editing || legacySort
     sorting.exit = exitEditing
+    const sortButton = button ?? (isolated
+      ? <Button title="编辑排序" action={() => { if (!palette.presented && !deletion.presented) showLegacySort(true) }} />
+      : <EditButton />)
+    const withLock = (build: (locked: boolean) => VirtualNode) => readSystemMode
+      ? <EnvironmentValuesReader keys={['editMode']}>{env => build(Boolean(env.editMode?.isEditing))}</EnvironmentValuesReader>
+      : build(sorting.editing)
+    const addButton = (locked: boolean) => <Button disabled={locked} opacity={locked ? 0.4 : 1} action={() => {
+      if (locked || sorting.editing || !editor.visible || palette.presented || deletion.presented) return
+      if (editor.draft.shifts.length >= MAX_SHIFTS) { void Dialog.alert({ message: '最多12种班次。' }); return }
+      const id = allocateShiftId(editor)
+      // 新班次使用会话递增ID追加到每日循环，避免同轮删除后再新建复用旧ID导致漏算结构变更。
+      setDraft({ ...editor.draft, shifts: [...editor.draft.shifts, { id, name: '', color: SHIFT_COLORS[0].value, style: 'normal' }] })
+    }}>
+      <HStack spacing={8}>
+        <Image systemName="plus.circle.fill" foregroundStyle="systemBlue" />
+        <Text foregroundStyle="systemBlue" fontWeight="medium">新建班次</Text>
+      </HStack>
+    </Button>
     return <List
       environments={mode ? { editMode: mode } : undefined}
       navigationTitle="倒班设置" navigationBarTitleDisplayMode="inline" listStyle="insetGroup"
       scrollContentBackground="hidden" background="systemGroupedBackground"
       onAppear={() => { editor.visible = true; setDraft(editor.draft); setNotice(editor.saved.error || '') }}
-      onDisappear={leave}
-      // 色板半屏弹窗与删除确认框均绑定在稳定的页面List，行高恒定、不触发行重建或胶囊跳动。
-      sheet={{
+      onDisappear={() => { if (!sorting.isolated) leave() }}
+      // 弹窗绑定在页面 List 上，班次行不再插入内联色板。
+      sheet={legacySort ? {
+        isPresented: true,
+        onChanged: showLegacySort,
+        content: <List>
+          <Section header={<HStack><Text>班次排序</Text><Spacer /><EditButton /></HStack>}>
+            <ForEach count={draft.shifts.length} onMove={moveShifts} itemBuilder={i =>
+              <Text key={draft.shifts[i].id}>{draft.shifts[i].name || `班次${i + 1}`}</Text>} />
+          </Section>
+          <Button title="返回倒班设置" action={() => showLegacySort(false)} />
+        </List>,
+      } : {
         isPresented: palettePresented && paletteShift !== null,
         onChanged: showPalette,
         content: paletteShift
@@ -253,21 +298,10 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
         </Picker>
         {notice ? <Text font={13} foregroundStyle="systemOrange">{notice}</Text> : null}
       </Section>
-      <Section header={<HStack frame={{ maxWidth: 'infinity' }}><Text>班次设置</Text><Spacer />{button}</HStack>}
+      <Section header={<HStack frame={{ maxWidth: 'infinity' }}><Text>班次设置</Text><Spacer />{sortButton}</HStack>}
         footer={<Text>班次循环按照以上排序从当日开始循环</Text>}>
-        {shiftRows}
-        <Button opacity={editing ? 0.4 : 1} action={() => {
-          if (sorting.editing) return
-          if (editor.draft.shifts.length >= MAX_SHIFTS) { void Dialog.alert({ message: '最多12种班次。' }); return }
-          const id = allocateShiftId(editor)
-          // 新班次使用会话递增ID追加到每日循环，避免同轮删除后再新建复用旧ID导致漏算结构变更。
-          setDraft({ ...editor.draft, shifts: [...editor.draft.shifts, { id, name: '', color: SHIFT_COLORS[0].value, style: 'normal' }] })
-        }}>
-          <HStack spacing={8}>
-            <Image systemName="plus.circle.fill" foregroundStyle="systemBlue" />
-            <Text foregroundStyle="systemBlue" fontWeight="medium">新建班次</Text>
-          </HStack>
-        </Button>
+        {readSystemMode ? rows.system : sorting.editing ? rows.locked : rows.normal}
+        {withLock(addButton)}
       </Section>
     </List>
   }

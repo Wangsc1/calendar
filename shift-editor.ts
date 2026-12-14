@@ -36,8 +36,10 @@ export function allocateShiftId(editor: ShiftEditor): string {
     editor.nextShiftSeq = n + 1
     return `s${n}`
   }
+  // 编号到顶后仍要保留本次已删除的原班次 ID，以免替换被误判为改名。
+  const reserved = new Set([...editor.saved.config.shifts, ...editor.draft.shifts].map(s => s.id))
   let fallback = 1
-  while (editor.draft.shifts.some(s => s.id === `s${fallback}`)) fallback++
+  while (reserved.has(`s${fallback}`)) fallback++
   return `s${fallback}`
 }
 // 只改变设置草稿的每日循环；读取历史存储不会转换或写入。

@@ -1,0 +1,518 @@
+// Node 20+，依赖 esbuild；模拟 Scripting 调用边界，不模拟 iOS 排版。
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const vm = require('node:vm')
+const {
+  buildSync
+} = require('esbuild')
+const path = require('node:path')
+const tick = () => new Promise(resolve => setImmediate(resolve))
+const key = y => `calendar.holiday.v1.${y}`
+const data = (year, name) => ({
+  year,
+  papers: ['https://www.gov.cn/example'],
+  days: [{
+    name,
+    date: `${year}-01-01`,
+    isOffDay: true
+  }]
+})
+const built = new Map()
+
+function runtime() {
+  let now = Date.parse('2026-12-14T10:36:29Z'),
+    hooks, idx, nav, widget, active
+  const store = new Map(),
+    pending = [],
+    timers = new Map(),
+    previews = []
+  const Storage = {
+    get: k => store.get(k) ?? null,
+    set: (k, v) => {
+      store.set(k, v);
+      return true
+    },
+    keys: () => [...store.keys()],
+    remove: k => store.delete(k),
+    contains: k => store.has(k)
+  }
+  const Dialog = {
+    confirm: async () => false,
+    alert: async () => {}
+  }
+  const Widget = {
+    family: 'systemSmall',
+    displaySize: {
+      width: 158,
+      height: 158
+    },
+    preview: async p => previews.push(p.family),
+    reloadAll() {},
+    present: (v, o) => {
+      widget = {
+        v,
+        o
+      }
+    }
+  }
+  const same = (a, b) => a && a.length === b.length && a.every((x, i) => Object.is(x, b[i]))
+  const api = {
+    Widget,
+    Navigation: {
+      present: ({
+        element
+      }) => {
+        nav = element;
+        return new Promise(() => {})
+      },
+      useDismiss: () => () => {}
+    },
+    gradient: () => ({}),
+    useState(initial) {
+      const i = idx++,
+        h = hooks;
+      if (!(i in h)) h[i] = initial;
+      return [h[i], v => {
+        h[i] = v
+      }]
+    },
+    useMemo(f, deps) {
+      const i = idx++;
+      if (!same(hooks[i]?.deps, deps)) hooks[i] = {
+        deps,
+        value: f()
+      };
+      return hooks[i].value
+    },
+    useEffect(f, deps) {
+      const i = idx++;
+      if (!same(hooks[i]?.deps, deps)) {
+        hooks[i]?.clean?.();
+        hooks[i] = {
+          deps,
+          clean: f()
+        }
+      }
+    },
+    useObservable(f) {
+      return api.useMemo(() => ({
+        value: f(),
+        setValue(v) {
+          this.value = v
+        }
+      }), [])
+    },
+    EnvironmentValuesReader() {},
+  }
+  const scripting = new Proxy(api, {
+    get: (t, k) => k === '__esModule' ? false : k in t ? t[k] : k
+  })
+  const env = vm.createContext({
+    Storage,
+    Dialog,
+    EditMode: {
+      active: () => ({
+        isEditing: true
+      }),
+      inactive: () => ({
+        isEditing: false
+      })
+    },
+    AppEvents: {
+      scenePhase: {
+        addListener: cb => {
+          active = cb
+        },
+        removeListener: () => {
+          active = null
+        }
+      }
+    },
+    Date: class extends Date {
+      constructor(...a) {
+        super(...(a.length ? a : [now]))
+      }
+      static now() {
+        return now
+      }
+    },
+    setTimeout(cb, ms) {
+      timers.set(cb, ms);
+      return cb
+    },
+    clearTimeout(cb) {
+      timers.delete(cb)
+    },
+    fetch: url => new Promise(resolve => {
+      const year = +url.match(/(\d{4})\.json/)[1];
+      pending.push({
+        year,
+        finish: name => resolve({
+          ok: !!name,
+          status: 404,
+          json: async () => data(year, name)
+        })
+      })
+    }),
+    jsx: (type, props, ...children) => ({
+      type,
+      props: {
+        ...props,
+        ...(children.length ? {
+          children: children.length === 1 ? children[0] : children
+        } : {})
+      }
+    }),
+    frag: 'fragment',
+  })
+
+  function load(file) {
+    if (!built.has(file)) built.set(file, buildSync({
+      absWorkingDir: path.join(__dirname, '..'),
+      entryPoints: [file],
+      write: false,
+      bundle: true,
+      platform: 'node',
+      external: ['scripting'],
+      jsxFactory: 'jsx',
+      jsxFragment: 'frag'
+    }).outputFiles[0].text)
+    const m = {
+      exports: {}
+    }
+    vm.runInContext(`(function(module,require){${built.get(file)}\n})`, env)(m, n => {
+      assert.equal(n, 'scripting');
+      return scripting
+    })
+    return m.exports
+  }
+  const render = (node, state = []) => {
+    hooks = state;
+    idx = 0;
+    return node.type(node.props)
+  }
+  const state = []
+  return {
+    api,
+    env,
+    Storage,
+    Dialog,
+    Widget,
+    previews,
+    store,
+    pending,
+    timers,
+    load,
+    render,
+    home: () => render(nav, state),
+    widget: () => widget,
+    wake: () => active('active'),
+    setTime: t => {
+      now = Date.parse(t)
+    },
+    finish: name => pending.splice(0).forEach(p => p.finish(name))
+  }
+}
+
+function all(v, type) {
+  return !v ? [] : Array.isArray(v) ? v.flatMap(c => all(c, type)) : v.props ? [...(v.type === type ? [v] : []),
+    ...all(v.props.children, type)
+  ] : []
+}
+const button = (v, text) => all(v, 'Button').find(b => JSON.stringify(b.props).includes(text)).props
+const settings = v => all(v, 'ScrollView')[0].props.toolbar.topBarTrailing.props.destination
+const status = v => ({
+  systemGreen: 'success',
+  systemRed: 'error',
+  systemOrange: 'warning',
+  systemBlue: 'info'
+})[all(v.props.toast.content, 'Image')[0].props.foregroundStyle]
+const month = v => all(v, 'Text').map(t => t.props.children).find(t => typeof t === 'string' && /^\d{4}年 \d+月$/
+  .test(t))
+
+test('首页自动刷新晚于手动同步，旧结果不得覆盖存储或当前画面', async () => {
+  const r = runtime();
+  r.load('index.tsx');
+  const page = settings(r.home()).props
+  await tick();
+  const old = r.pending.splice(0);
+  assert.deepEqual(old.map(x => x.year), [2026, 2027])
+  const manual = page.onRefreshHolidays();
+  await tick();
+  r.finish('新');
+  assert.equal((await manual).type, 'success')
+  old.forEach(x => x.finish('旧'));
+  await tick()
+  assert.equal(r.store.get(key(2027)).data.days[0].name, '新')
+  assert.equal(settings(r.home()).props.holidays.find(x => x.data?.year === 2027).data.days[0].name, '新')
+})
+test('确认前不删除，确认后自动请求不能回填；保留非假日键及内置数据', async () => {
+  const r = runtime();
+  const keep = ['calendar.shifts.v1', 'calendar.appearance.v2', key('other')];
+  keep.forEach(k => r.store.set(k, {}))
+  r.store.set(key(2027), {
+    data: data(2027, '缓存'),
+    at: Date.now()
+  });
+  r.load('index.tsx')
+  const node = settings(r.home()),
+    h = [],
+    open = () => r.render(node, h);
+  const clear = button(open(), '清理假日缓存')
+  await tick();
+  clear.action();
+  await tick();
+  assert(r.store.has(key(2027)))
+  r.Dialog.confirm = async () => true;
+  clear.action();
+  await tick();
+  assert.equal(status(open()), 'success')
+  r.finish('迟到');
+  await tick();
+  assert.deepEqual([...r.store.keys()], keep)
+  const results = settings(r.home()).props.holidays
+  assert.equal(results[0].data.days.length, 39);
+  assert.equal(results[1].data, null)
+})
+test('部分删除失败和无法枚举不能显示清理成功，保留未删除的年份', async () => {
+  const r = runtime();
+  r.load('index.tsx');
+  const p = settings(r.home()).props;
+  await tick();
+  r.finish('假日');
+  await tick()
+  r.Storage.remove = k => {
+    if (k !== key(2027)) r.store.delete(k)
+  }
+  assert.equal(p.onClearHolidays().type, 'warning');
+  assert(r.store.has(key(2027)))
+  assert.equal(settings(r.home()).props.holidays[1].data.year, 2027)
+  r.Storage.keys = () => {
+    throw Error('offline')
+  };
+  assert.equal(p.onClearHolidays().type, 'error')
+})
+test('部分联网、缓存写入失败、预览与刷新异常、同步时间变化', async () => {
+  const r = runtime();
+  r.load('index.tsx');
+  const node = settings(r.home()),
+    h = [],
+    open = () => r.render(node, h)
+  let scans = 0;
+  const keys = r.Storage.keys;
+  r.Storage.keys = () => {
+    scans++;
+    return keys()
+  }
+  open().props.onAppear();
+  button(open(), '预览桌面小组件').action();
+  assert.deepEqual(r.previews, ['systemMedium'])
+  r.Widget.preview = async () => {
+    throw Error('preview')
+  };
+  button(open(), '预览桌面小组件').action();
+  await tick();
+  assert.equal(status(open()), 'error')
+  r.Widget.reloadAll = () => {
+    throw Error('refresh')
+  };
+  button(open(), '立即刷新桌面小组件').action();
+  assert.equal(status(open()), 'error')
+  r.Widget.reloadAll = () => {};
+  r.finish(null);
+  await tick();
+  const sync = button(open(), '立即同步假日数据')
+  sync.action();
+  sync.action();
+  await tick();
+  assert.equal(r.pending.length, 2)
+  r.pending.splice(0).forEach(x => x.finish(x.year === 2026 ? '成功' : null));
+  await tick();
+  assert.equal(status(open()), 'warning')
+  assert.match(JSON.stringify(open()), /最近同步：刚刚/);
+  const count = scans
+  r.setTime('2026-12-14T10:37:29Z');
+  const timer = [...r.timers.entries()].find(([, delay]) => delay === 60000);
+  assert(timer);
+  timer[0]()
+  assert.match(JSON.stringify(open()), /最近同步：1分钟前/);
+  assert.equal(scans, count)
+  r.Storage.set = () => false;
+  sync.action();
+  await tick();
+  r.finish('无法写入');
+  await tick();
+  assert.notEqual(status(open()), 'success');
+  assert.match(JSON.stringify(open().props.toast), /写入失败/)
+})
+test('跨午夜跟进今天，但不打断已经翻月的用户', () => {
+  for (const browse of [true, false]) {
+    const r = runtime();
+    r.setTime('2026-12-31T15:59:59Z');
+    r.load('index.tsx');
+    let v = r.home()
+    if (browse) {
+      button(v, 'chevron.left').action();
+      v = r.home();
+      assert.equal(month(v), '2026年 11月')
+    }
+    r.setTime('2026-12-31T16:00:02Z');
+    r.wake();
+    v = r.home()
+    assert.equal(month(v), browse ? '2026年 11月' : '2027年 1月');
+    assert.match(JSON.stringify(v), /2027年1月1日/)
+    const detail = r.render(all(v, vType(v, 'DateDetail'))[0]);
+    assert.match(JSON.stringify(detail), browse ? /2026年12月31日/ : /2027年1月1日/)
+  }
+})
+
+function vType(v, name) {
+  if (!v) return;
+  if (Array.isArray(v)) return v.map(n => vType(n, name)).find(Boolean);
+  return v.type?.name === name ? v.type : vType(v.props?.children, name)
+}
+test('六种小组件等待假日请求跨月后使用新日期、班次和下一次刷新时间', async () => {
+  for (const family of ['systemSmall', 'systemMedium', 'systemLarge', 'accessoryInline',
+      'accessoryRectangular', 'accessoryCircular'
+    ]) {
+    const r = runtime();
+    r.setTime('2027-01-31T15:59:59Z');
+    r.Widget.family = family
+    if (family.startsWith('system') && family !== 'systemSmall') r.Widget.displaySize = {
+      width: 338,
+      height: family === 'systemMedium' ? 158 : 354
+    }
+    r.store.set('calendar.shifts.v1', {
+      ...r.load('shifts.ts').defaultShifts(),
+      enabled: true,
+      anchorDate: '2027-02-01',
+      anchorIndex: 0,
+      cycleRule: 'list-daily-v1'
+    })
+    r.load('widget.tsx');
+    await tick();
+    assert(r.pending.length);
+    r.setTime('2027-01-31T16:00:01Z');
+    r.finish('测试');
+    await tick()
+    const {
+      v,
+      o
+    } = r.widget();
+    assert.equal(o.reloadPolicy.date.toISOString(), '2027-02-01T16:01:00.000Z')
+    if (['systemMedium', 'systemLarge'].includes(family)) {
+      const svg = all(v, 'SVG')[0].props.code;
+      for (const code of [svg.light, svg.dark]) {
+        assert.match(code, /2027年2月/);
+        assert.match(code, /data-date="2027-02-01"[^]*?白班/);
+        assert(!code.includes('stroke-width="0.6"'))
+      }
+      assert.equal(all(v, 'Text').find(x => x.props.foregroundStyle === '#ffffff').props.children, '1')
+    } else {
+      assert.match(JSON.stringify(v), /2027年2月|2月1日|2\/1/);
+      assert.match(JSON.stringify(v), /白班/)
+    }
+  }
+})
+test('s9999 回退分配不复用原班次；替换重置、仅查看零写入', () => {
+  const r = runtime(),
+    shifts = r.load('shifts.ts'),
+    e = r.load('shift-editor.ts'),
+    c = shifts.defaultShifts()
+  c.shifts = [{
+    ...c.shifts[1],
+    id: 's9999'
+  }, c.shifts[0]];
+  Object.assign(c, {
+    cycle: ['s9999', 's1'],
+    cycleRule: 'list-daily-v1',
+    enabled: true,
+    anchorDate: '2026-01-01',
+    anchorIndex: 0
+  })
+  const editor = e.createShiftEditor({
+    config: shifts.validateShifts(c),
+    error: null
+  });
+  assert.equal(e.commitShiftEditor(editor).changed, false);
+  assert.equal(r.store.size, 0)
+  editor.draft = {
+    ...editor.draft,
+    shifts: c.shifts.slice(0, 1)
+  };
+  const id = e.allocateShiftId(editor);
+  assert.equal(id, 's2')
+  editor.draft.shifts.push({
+    ...c.shifts[1],
+    id,
+    name: '新班'
+  });
+  assert.equal(e.commitShiftEditor(editor).state.config.anchorDate, '2026-12-14')
+})
+test('原生与旧宿主排序：锁定编辑项、允许移动，退出后选色不提前保存', () => {
+  for (const kind of ['custom', 'system', 'isolated']) {
+    const r = runtime();
+    if (kind !== 'custom') delete r.env.EditMode
+    if (kind === 'isolated') r.api.EnvironmentValuesReader = undefined
+    const editor = r.load('shift-editor.ts').createShiftEditor({
+      config: r.load('shifts.ts').defaultShifts(),
+      error: null
+    })
+    const page = {
+      type: r.load('shift-settings.tsx').ShiftSettingsPage,
+      props: {
+        editor,
+        onSaved() {}
+      }
+    }
+    const hs = [],
+      mode = []
+
+    function draw() {
+      const x = r.render(r.render(page, hs));
+      return x.type === 'List' ? x : r.render(x, mode)
+    }
+    let list = draw();
+    list.props.onAppear()
+    const sort = () => all(list, 'Section')[1].props.header.props.children.at(-1)
+    if (kind !== 'system') sort().props.action()
+    list = draw()
+    const unwrap = (node, editing) => kind === 'system' ? node.props.children({
+      editMode: {
+        isEditing: editing
+      }
+    }) : node
+    const getRow = (editing) => unwrap(all(list, 'ForEach')[0].props.itemBuilder(0), editing)
+    const row = getRow(true);
+    assert.equal(row.props.trailingSwipeActions, undefined)
+    const appearance = r.render(row.props.children.at(-1));
+    assert(appearance.props.disabled);
+    assert(appearance.props.opacity < 1)
+    button(appearance, 'chevron.down').action()
+    const add = unwrap(all(list, 'Section')[1].props.children.at(-1), true);
+    assert(add.props.disabled);
+    add.props.action();
+    assert.equal(editor.draft.shifts.length, 4)
+    const drag = kind === 'isolated' ? list.props.sheet.content : list
+    if (kind !== 'isolated') assert(!list.props.sheet.isPresented)
+    else assert.equal(all(all(drag, 'Section')[0].props.header, 'EditButton').length, 1)
+    all(drag, 'ForEach')[0].props.onMove([0], 2);
+    assert.equal(editor.draft.shifts[0].id, 's2')
+    if (kind === 'custom') sort().props.action()
+    if (kind === 'isolated') list.props.sheet.onChanged(false)
+    list = draw();
+    button(r.render(getRow(false).props.children.at(-1)), 'chevron.down').action();
+    list = draw()
+    assert(list.props.sheet.isPresented);
+    const sheet = r.render(list.props.sheet.content)
+    const swatches = all(sheet, vType(sheet, 'ColorSwatch'));
+    assert.equal(swatches.length, 38)
+    r.render(swatches[0]).props.action();
+    list.props.onDisappear();
+    assert.equal(r.store.size, 0)
+    list.props.sheet.onChanged(false);
+    list = draw();
+    list.props.onDisappear()
+    assert.equal(r.store.get('calendar.shifts.v1').shifts[0].color, swatches[0].props.color)
+  }
+})

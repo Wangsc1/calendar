@@ -1,10 +1,12 @@
-import { Button, Capsule, Circle, GeometryReader, HStack, Image, List, Navigation, NavigationLink, NavigationStack, Picker, ProgressView, Rectangle, RoundedRectangle, Script, ScrollView, Section, Spacer, Text, VStack, Widget, ZStack, gradient, useEffect, useMemo, useState } from 'scripting'
+import { Button, Capsule, Circle, GeometryReader, HStack, Image, Navigation, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useMemo, useState } from 'scripting'
 import type { VirtualNode } from 'scripting'
-import { Appearance, CivilDate, MAX_YEAR, MIN_YEAR, WEEKDAY_NAMES, addDays, chinaToday, clampCalendarDate, dateKey, dayDiff, dayInfo, inCalendarRange, isWeekend, layoutDates, monthGrid, readAppearance, saveAppearance, normalizeAppearance, weekOrder } from './calendar'
-import { HolidayCacheSummary, HolidayResult, builtinHolidayFor, clearHolidayCaches, holidayOn, loadHoliday, readHolidayCacheSummary, scriptingHolidayIO } from './holidays'
-import { VERSION } from './version'
+import { Appearance, CivilDate, MAX_YEAR, MIN_YEAR, WEEKDAY_NAMES, addDays, chinaToday, clampCalendarDate, dateKey, dayInfo, inCalendarRange, isWeekend, monthGrid, readAppearance, weekOrder } from './calendar'
+import { HolidayResult, holidayOn } from './holidays'
+import { useHomeHolidays } from './home-holidays'
+import { requestWidgetRefresh } from './widget-refresh'
+import { DateDetail } from './date-detail'
+import { SettingsPage } from './settings'
 import { ShiftRead, ShiftSettings, readShifts, shiftOn } from './shifts'
-import { ShiftSettingsPage } from './shift-settings'
 import { ShiftBadge } from './shift-badge'
 import { ShiftEditor, createShiftEditor } from './shift-editor'
 import { CALENDAR_TODAY_CORNER } from './calendar-geometry'
@@ -22,70 +24,7 @@ const CARD_BG = { light: '#ffffff', dark: '#1c1c1e' }
 const CARD_BORDER = { light: 'rgba(60, 60, 67, 0.08)', dark: 'rgba(255, 255, 255, 0.08)' }
 const CARD_SHADOW = { color: 'rgba(0, 0, 0, 0.045)', radius: 10, x: 0, y: 3 }
 const SELECTED_BG = { light: '#e5e5ea', dark: '#3a3a3c' }
-const TODAY_TILE_GRADIENT = gradient('linear', { colors: ['#f25c5d', '#d9383a'], startPoint: 'top', endPoint: 'bottom' })
-const SOFT_BG = {
-  blue: { light: 'rgba(0, 122, 255, 0.12)', dark: 'rgba(10, 132, 255, 0.22)' },
-  green: { light: 'rgba(52, 199, 89, 0.13)', dark: 'rgba(48, 209, 88, 0.22)' },
-  orange: { light: 'rgba(255, 149, 0, 0.13)', dark: 'rgba(255, 159, 10, 0.22)' },
-  red: { light: 'rgba(231, 71, 72, 0.13)', dark: 'rgba(255, 69, 58, 0.22)' },
-  teal: { light: 'rgba(48, 176, 199, 0.13)', dark: 'rgba(64, 200, 224, 0.22)' },
-} as const
 
-type ToastType = 'success' | 'error' | 'warning' | 'info'
-type ToastState = { message: string; type: ToastType; duration: number } | null
-type HolidaySyncReport = { ok: boolean; message: string }
-
-const TOAST_STYLE: Record<ToastType, { icon: string; color: string }> = {
-  success: { icon: 'checkmark.circle.fill', color: 'systemGreen' },
-  error: { icon: 'xmark.octagon.fill', color: 'systemRed' },
-  warning: { icon: 'exclamationmark.triangle.fill', color: 'systemOrange' },
-  info: { icon: 'info.circle.fill', color: 'systemBlue' },
-}
-
-function toastContent(message: string, type: ToastType = 'info'): VirtualNode {
-  const cfg = TOAST_STYLE[type] ?? TOAST_STYLE.info
-  return <HStack alignment="center" spacing={8}>
-    <Image systemName={cfg.icon} font={16} foregroundStyle={cfg.color} />
-    <Text font={14} foregroundStyle="label">{message}</Text>
-  </HStack>
-}
-function reloadWidgetsSafely(): void {
-  try {
-    if (typeof Widget !== 'undefined' && typeof Widget.reloadAll === 'function') {
-      Widget.reloadAll()
-    }
-  } catch { /* 忽略小组件刷新异常 */ }
-}
-function persist(next: Appearance, apply: (value: Appearance) => void, onError?: (msg: string) => void): boolean {
-  const value = normalizeAppearance(next)
-  if (!saveAppearance(value)) {
-    if (onError) onError('设置未保存，请稍后重试')
-    else void Dialog.alert({ title: '保存失败', message: '设置未保存，请稍后重试。' })
-    return false
-  }
-  apply(value)
-  reloadWidgetsSafely()
-  return true
-}
-function formatSyncTime(ts: number, now = Date.now()): string {
-  if (!ts || !Number.isFinite(ts)) return ''
-  const diff = Math.max(0, now - ts)
-  if (diff < 60000) return '刚刚'
-  if (diff < 3600000) return `${Math.floor(diff / 60000)}分钟前`
-  const d = new Date(ts + 8 * 3600000)
-  const pad2 = (n: number) => String(n).padStart(2, '0')
-  const today = chinaToday(new Date(now))
-  const hm = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`
-  if (d.getUTCFullYear() === today.year && d.getUTCMonth() + 1 === today.month && d.getUTCDate() === today.day) {
-    return `今天 ${hm}`
-  }
-  return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${hm}`
-}
-function formatCacheSummary(summary: HolidayCacheSummary): string {
-  if (!summary.years.length) return '暂无缓存'
-  if (summary.years.length === 1) return `${summary.years[0]}年 · ${summary.totalDays}条`
-  return `${summary.years.length} 年 · ${summary.totalDays}条`
-}
 function Card({ padding = 16, children }: {
   padding?: number | { top?: number; bottom?: number; leading?: number; trailing?: number }
   children?: VirtualNode | VirtualNode[]
@@ -96,228 +35,10 @@ function Card({ padding = 16, children }: {
     {children}
   </VStack>
 }
-function TagChip({ text, color, bg }: {
-  text: string; color: string | { light: string; dark: string }; bg: { light: string; dark: string }
-}) {
-  return <Text font={11} fontWeight="semibold" foregroundStyle={color} lineLimit={1} minScaleFactor={0.8}
-    padding={{ top: 3, bottom: 3, leading: 8, trailing: 8 }}
-    background={<Capsule fill={bg} />}>{text}</Text>
-}
-function relativeDayLabel(from: CivilDate, to: CivilDate): string {
-  const diff = dayDiff(from, to)
-  if (diff === 0) return '今天'
-  if (diff === 1) return '明天'
-  if (diff === -1) return '昨天'
-  if (diff === 2) return '后天'
-  if (diff === -2) return '前天'
-  return diff > 0 ? `${diff}天后` : `${Math.abs(diff)}天前`
-}
-function normalizeFestivalName(name: string): string {
-  return name.replace(/\([^)]*\)/g, '').replace(/节$/, '').trim()
-}
-function sameFestival(holidayName: string, festivalName: string): boolean {
-  if (holidayName.includes(festivalName) || festivalName.includes(holidayName)) return true
-  const a = normalizeFestivalName(holidayName), b = normalizeFestivalName(festivalName)
-  return Boolean(a && b && (a === b || a.includes(b) || b.includes(a)))
-}
 function msUntilNextChinaDay(now = new Date()): number {
   const next = addDays(chinaToday(now), 1)
   const targetUtc = Date.UTC(next.year, next.month - 1, next.day) - 8 * 3600000 + 500
   return Math.max(1000, Math.min(86460000, targetUtc - now.getTime()))
-}
-function SettingIconRow({
-  icon, title, subtitle, trailing, trailingNode, fgColor, bgColor, showChevron = false,
-}: {
-  icon: string; title: string; subtitle?: string; trailing?: string
-  trailingNode?: VirtualNode; fgColor: string
-  bgColor: { light: string; dark: string }; showChevron?: boolean
-}) {
-  return <HStack alignment="center" spacing={12} padding={{ top: 3, bottom: 3 }}>
-    <ZStack alignment="center" frame={{ width: 32, height: 32 }}
-      background={<RoundedRectangle cornerRadius={8.5} fill={bgColor} />} fixedSize>
-      <Image systemName={icon} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
-    </ZStack>
-    <VStack alignment="leading" spacing={2}>
-      <Text font={15} fontWeight="medium" foregroundStyle="label" lineLimit={1}>{title}</Text>
-      {subtitle ? <Text font={12} foregroundStyle="secondaryLabel" lineLimit={1}>{subtitle}</Text> : null}
-    </VStack>
-    <Spacer />
-    {trailingNode ?? (trailing ? <Text font={13} foregroundStyle="secondaryLabel" lineLimit={1}>{trailing}</Text> : null)}
-    {showChevron ? <Image systemName="chevron.right" font={11} fontWeight="semibold" foregroundStyle="tertiaryLabel" /> : null}
-  </HStack>
-}
-function CompactIconLabel({ title, symbol, fgColor, bgColor }: {
-  title: string; symbol: string; fgColor: string; bgColor: { light: string; dark: string }
-}) {
-  return <HStack alignment="center" spacing={12}>
-    <ZStack alignment="center" frame={{ width: 30, height: 30 }}
-      background={<RoundedRectangle cornerRadius={8} fill={bgColor} />} fixedSize>
-      <Image systemName={symbol} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
-    </ZStack>
-    <Text font={15} fontWeight="medium" foregroundStyle="label">{title}</Text>
-  </HStack>
-}
-function SettingsPage({
-  settings, setSettings, shiftState, setShiftState, shiftEditor, onRefreshHolidays, onClearHolidays,
-}: {
-  settings: Appearance; setSettings: (value: Appearance) => void
-  shiftState: ShiftRead; setShiftState: (value: ShiftRead) => void
-  shiftEditor: ShiftEditor
-  onRefreshHolidays: () => Promise<HolidaySyncReport>
-  onClearHolidays: () => number
-}) {
-  const [toastState, setToastState] = useState<ToastState>(null)
-  const [syncing, setSyncing] = useState(false)
-  const [cacheSummary, setCacheSummary] = useState<HolidayCacheSummary>(readHolidayCacheSummary())
-  const [lifecycle] = useState({ alive: true })
-  useEffect(() => {
-    lifecycle.alive = true
-    return () => { lifecycle.alive = false }
-  }, [])
-  const showToast = (message: string, type: ToastType = 'info', duration = 2.5) => {
-    setToastState({ message, type, duration })
-  }
-  const handlePreviewWidget = async () => {
-    try {
-      if (typeof Widget !== 'undefined' && typeof Widget.preview === 'function') {
-        await Widget.preview({ family: 'systemMedium' })
-        return
-      }
-      showToast('当前 Scripting 版本不支持小组件预览', 'warning')
-    } catch (error) {
-      if (lifecycle.alive) showToast(`预览小组件失败：${String(error).slice(0, 80)}`, 'error')
-    }
-  }
-  const handleReloadWidgets = () => {
-    reloadWidgetsSafely()
-    showToast('已请求刷新桌面小组件', 'success')
-  }
-  const handleSyncHolidays = async () => {
-    if (syncing) return
-    setSyncing(true)
-    try {
-      const report = await onRefreshHolidays()
-      if (!lifecycle.alive) return
-      setCacheSummary(readHolidayCacheSummary())
-      showToast(report.message, report.ok ? 'success' : 'warning', 3)
-    } catch (error) {
-      if (lifecycle.alive) showToast(`同步失败：${String(error).slice(0, 80)}`, 'error', 3)
-    } finally {
-      if (lifecycle.alive) setSyncing(false)
-    }
-  }
-  const handleClearCaches = () => {
-    const removed = onClearHolidays()
-    setCacheSummary(readHolidayCacheSummary())
-    showToast(removed > 0 ? '假日缓存已清理' : '暂无本地假日缓存', removed > 0 ? 'success' : 'info')
-  }
-  const shiftSummary = shiftState.error ? '待检查'
-    : shiftState.config.enabled ? `已开启 · ${shiftState.config.shifts.length}班` : '已关闭'
-  const syncTimeText = formatSyncTime(cacheSummary.latestAt)
-  const syncSubtitle = syncTimeText
-    ? `最近同步：${syncTimeText} · 2026年含内置兜底`
-    : '拉取官方休班安排 · 2026年已核实内置'
-  return <List navigationTitle="日历设置" navigationBarTitleDisplayMode="inline" listStyle="insetGroup"
-      scrollContentBackground="hidden" background="systemGroupedBackground"
-      onAppear={() => setCacheSummary(readHolidayCacheSummary())}
-      toast={toastState ? {
-        isPresented: true,
-        onChanged: (presented: boolean) => { if (!presented) setToastState(null) },
-        content: toastContent(toastState.message, toastState.type),
-        duration: toastState.duration,
-        position: 'top',
-      } : undefined}>
-      <Section header={<HStack>
-        <Text>外观与排布</Text>
-        <Spacer />
-        <Text font={11} fontWeight="medium" foregroundStyle="secondaryLabel" monospacedDigit
-          padding={{ top: 2, bottom: 2, leading: 7, trailing: 7 }}
-          background={<Capsule fill="tertiarySystemFill" />}>{`v${VERSION}`}</Text>
-      </HStack>}>
-        <Picker label={<CompactIconLabel title="每周首日" symbol="calendar" fgColor="systemOrange" bgColor={SOFT_BG.orange} />}
-          pickerStyle="menu" tint="systemGray"
-          value={settings.weekStart} onChanged={(value: number) => {
-            if (persist({ ...settings, weekStart: value }, setSettings, msg => showToast(msg, 'error'))) {
-              showToast('每周首日已更新并请求刷新组件', 'success')
-            }
-          }}>
-          {[1, 2, 3, 4, 5, 6, 0].map(day => <Text tag={day}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
-        </Picker>
-        <HStack>
-          <CompactIconLabel title="休班显示" symbol="briefcase.fill" fgColor="systemBlue" bgColor={SOFT_BG.blue} /><Spacer />
-          <Picker title="休班显示" pickerStyle="segmented" frame={{ width: 112 }} value={settings.holidayStyle}
-            onChanged={(value: 'text' | 'dot') => { persist({ ...settings, holidayStyle: value }, setSettings, msg => showToast(msg, 'error')) }}>
-            <Text tag="text">字</Text><Text tag="dot">点</Text>
-          </Picker>
-        </HStack>
-        <HStack>
-          <CompactIconLabel title="今日显示" symbol="circle.fill" fgColor="#e74748" bgColor={SOFT_BG.red} /><Spacer />
-          <Picker title="今日显示" pickerStyle="segmented" frame={{ width: 112 }} value={settings.todayShape}
-            onChanged={(value: 'circle' | 'square') => { persist({ ...settings, todayShape: value }, setSettings, msg => showToast(msg, 'error')) }}>
-            <Text tag="circle">圆</Text><Text tag="square">方</Text>
-          </Picker>
-        </HStack>
-      </Section>
-
-      <Section header={<Text>倒班排班</Text>}>
-        <NavigationLink destination={<ShiftSettingsPage editor={shiftEditor} onSaved={setShiftState} />}>
-          <SettingIconRow
-            icon="arrow.triangle.2.circlepath"
-            title="倒班设置"
-            subtitle="自定义班次顺序、配色与样式"
-            trailingNode={<Text font={13} foregroundStyle={shiftState.error ? 'systemOrange' : 'secondaryLabel'}>{shiftSummary}</Text>}
-            fgColor="systemGreen"
-            bgColor={SOFT_BG.green}
-          />
-        </NavigationLink>
-        {shiftState.error ? <Text font={13} foregroundStyle="systemOrange">{shiftState.error}</Text> : null}
-      </Section>
-
-      <Section header={<Text>桌面小组件</Text>}>
-        <Button buttonStyle="plain" contentShape="rect" action={() => { void handlePreviewWidget() }}>
-          <SettingIconRow
-            icon="rectangle.on.rectangle.angled"
-            title="预览桌面小组件"
-            subtitle="实时查看小号、中号、大号与锁屏效果"
-            fgColor="systemBlue"
-            bgColor={SOFT_BG.blue}
-            showChevron
-          />
-        </Button>
-        <Button buttonStyle="plain" contentShape="rect" action={handleReloadWidgets}>
-          <SettingIconRow
-            icon="arrow.clockwise.circle.fill"
-            title="立即刷新桌面小组件"
-            subtitle="将当前外观、倒班与休班同步到桌面"
-            fgColor="systemGreen"
-            bgColor={SOFT_BG.green}
-          />
-        </Button>
-      </Section>
-
-      <Section header={<Text>假日数据</Text>}>
-        <Button buttonStyle="plain" contentShape="rect" disabled={syncing} action={() => { void handleSyncHolidays() }}>
-          <SettingIconRow
-            icon="arrow.triangle.2.circlepath"
-            title={syncing ? '正在同步假日数据…' : '立即同步假日数据'}
-            subtitle={syncSubtitle}
-            trailingNode={syncing ? <ProgressView /> : undefined}
-            fgColor="systemTeal"
-            bgColor={SOFT_BG.teal}
-          />
-        </Button>
-        <Button buttonStyle="plain" contentShape="rect" disabled={syncing} action={handleClearCaches}>
-          <SettingIconRow
-            icon="trash.fill"
-            title="清理假日缓存"
-            subtitle="不影响外观设置、倒班配置与2026内置数据"
-            trailing={formatCacheSummary(cacheSummary)}
-            fgColor="systemOrange"
-            bgColor={SOFT_BG.orange}
-          />
-        </Button>
-      </Section>
-    </List>
 }
 const shiftMonth = (d: CivilDate, n: number): CivilDate => {
   const index = d.year * 12 + d.month - 1 + n
@@ -387,20 +108,18 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   const [settings, setSettings] = useState(initialSettings)
   const [view, setView] = useState<CivilDate>({ year: safeToday.year, month: safeToday.month, day: 1 })
   const [selected, setSelected] = useState<CivilDate>(safeToday)
-  const [holidays, setHolidays] = useState<HolidayResult[]>([])
-  const [holidaySession] = useState({ firstLoad: true })
   const [shiftState, setShiftState] = useState(initialShifts)
   const [shiftEditor] = useState(initialEditor)
   const [clock] = useState({
     todayKey,
     safeTodayKey: dateKey(safeToday),
     selectedKey: dateKey(safeToday),
-    viewYm: `${safeToday.year}-${safeToday.month}`,
+    viewYm: dateKey(safeToday).slice(0, 7),
   })
   clock.todayKey = todayKey
   clock.safeTodayKey = dateKey(safeToday)
   clock.selectedKey = dateKey(selected)
-  clock.viewYm = `${view.year}-${view.month}`
+  clock.viewYm = dateKey(view).slice(0, 7)
 
   // 跨北京时间午夜或从后台唤醒跨日时自动更新“今天”；若此前正停留在旧今天则同步跟进选中与月份。
   useEffect(() => {
@@ -410,13 +129,13 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
       if (nextKey === clock.todayKey) return
       const prevSafeKey = clock.safeTodayKey
       const nextSafe = clampCalendarDate(next)
-      const wasOnToday = clock.selectedKey === prevSafeKey
+      const wasOnToday = clock.selectedKey === prevSafeKey && clock.viewYm === prevSafeKey.slice(0, 7)
       setToday(next)
       if (wasOnToday) {
         setSelected(nextSafe)
         setView({ year: nextSafe.year, month: nextSafe.month, day: 1 })
       }
-      reloadWidgetsSafely()
+      requestWidgetRefresh()
     }
     const schedule = () => {
       if (timer !== null) clearTimeout(timer)
@@ -442,39 +161,7 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
 
   const days = useMemo(() => monthGrid(view, settings.weekStart), [view.year, view.month, settings.weekStart])
   const viewYears = useMemo(() => Array.from(new Set(days.filter(inCalendarRange).map(d => d.year))), [days])
-  const viewYearKey = viewYears.join(',')
-  useEffect(() => {
-    let cancelled = false
-    const force = holidaySession.firstLoad
-    holidaySession.firstLoad = false
-    if (!viewYears.length) { setHolidays([]); return }
-    // 每次运行首页首次加载都联网；浏览其他月份仍沿用原缓存策略，仅在数据有实际更新时请求刷新小组件。
-    void Promise.all(viewYears.map(y => loadHoliday(y, scriptingHolidayIO, force))).then(data => {
-      if (!cancelled) {
-        setHolidays(data)
-        if (force && data.some(r => r.changed)) reloadWidgetsSafely()
-      }
-    })
-    return () => { cancelled = true }
-  }, [viewYearKey])
-  const refreshHolidays = async (): Promise<HolidaySyncReport> => {
-    const nowToday = chinaToday()
-    const baseDates = [...layoutDates(nowToday, 'month', settings.weekStart), ...layoutDates(nowToday, 'week', settings.weekStart)]
-    const years = Array.from(new Set([...baseDates.filter(inCalendarRange).map(d => d.year), ...viewYears]))
-    if (!years.length) return { ok: false, message: '当前日期超出假日支持范围' }
-    const results = await Promise.all(years.map(y => loadHoliday(y, scriptingHolidayIO, true)))
-    const byYear = new Map(years.map((y, idx) => [y, results[idx]]))
-    setHolidays(viewYears.map(y => byYear.get(y)).filter((r): r is HolidayResult => Boolean(r)))
-    reloadWidgetsSafely()
-    const ok = results.some(r => r.source.includes('联网'))
-    return { ok, message: results.map(r => r.source).join('；') }
-  }
-  const clearHolidays = (): number => {
-    const removed = clearHolidayCaches()
-    setHolidays(viewYears.map(builtinHolidayFor))
-    reloadWidgetsSafely()
-    return removed
-  }
+  const { holidays, refreshHolidays, clearHolidays } = useHomeHolidays(viewYears, settings.weekStart)
   const move = (n: number) => {
     const next = shiftMonth(view, n)
     if (next.year < MIN_YEAR || next.year > MAX_YEAR) return
@@ -488,36 +175,9 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   }
   const todayInfo = inCalendarRange(today) ? dayInfo(today) : null
   const todayShift = shiftOn(today, shiftState.config)
-  const info = dayInfo(selected), selectedKey = dateKey(selected)
-  const selectedIsToday = selectedKey === todayKey
-  const selectedShift = shiftOn(selected, shiftState.config)
-  const selectedHoliday = holidayOn(selected, holidays)
+  const selectedKey = dateKey(selected)
   const isViewingToday = view.year === safeToday.year && view.month === safeToday.month && selectedKey === dateKey(safeToday)
   const rows = useMemo(() => Array.from({ length: 6 }, (_, r) => days.slice(r * 7, r * 7 + 7)), [days])
-  const detailBadges: { text: string; color: string | { light: string; dark: string }; bg: { light: string; dark: string } }[] = []
-  if (selectedHoliday) {
-    detailBadges.push({
-      text: `${selectedHoliday.isOffDay ? '休' : '班'} · ${selectedHoliday.name}`,
-      color: selectedHoliday.isOffDay ? { light: '#1d72d8', dark: '#6eb8ff' } : { light: '#c96a09', dark: '#ffb76b' },
-      bg: selectedHoliday.isOffDay ? { light: '#e8f3ff', dark: 'rgba(85, 169, 255, 0.2)' } : { light: '#fff2e2', dark: 'rgba(255, 173, 82, 0.2)' },
-    })
-  }
-  for (const fest of info.festivals) {
-    if (selectedHoliday && sameFestival(selectedHoliday.name, fest)) continue
-    detailBadges.push({
-      text: fest,
-      color: { light: '#cf383a', dark: '#ff7b7c' },
-      bg: { light: '#fdecec', dark: 'rgba(231, 71, 72, 0.2)' },
-    })
-  }
-  if (info.term) {
-    detailBadges.push({
-      text: info.term,
-      color: { light: '#1a8754', dark: '#5ad197' },
-      bg: { light: '#e8f7ef', dark: 'rgba(52, 199, 89, 0.2)' },
-    })
-  }
-  const visibleBadges = detailBadges.slice(0, 3)
   return <NavigationStack>
     <ScrollView background="systemGroupedBackground"
       toolbar={{
@@ -525,7 +185,7 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
         topBarTrailing: <NavigationLink destination={<SettingsPage
           settings={settings} setSettings={setSettings}
           shiftState={shiftState} setShiftState={setShiftState}
-          shiftEditor={shiftEditor}
+          shiftEditor={shiftEditor} holidays={holidays}
           onRefreshHolidays={refreshHolidays}
           onClearHolidays={clearHolidays} />}>
           <Image systemName="ellipsis.circle" />
@@ -592,37 +252,7 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
         </Card>
 
         <Card padding={14}>
-          <HStack spacing={12} frame={{ maxWidth: 'infinity' }}>
-            <ZStack frame={{ width: 48, height: 48 }}>
-              <RoundedRectangle cornerRadius={13}
-                fill={selectedIsToday ? TODAY_TILE_GRADIENT : { light: '#f2f2f7', dark: '#2c2c2e' }}
-                frame={{ width: 48, height: 48 }} />
-              <VStack spacing={0}>
-                <Text font={10} fontWeight="semibold"
-                  foregroundStyle={selectedIsToday ? 'white' : '#e74748'} opacity={selectedIsToday ? 0.92 : 1}>{`${selected.month}月`}</Text>
-                <Text font={21} fontWeight="bold" monospacedDigit
-                  foregroundStyle={selectedIsToday ? 'white' : 'label'}>{String(selected.day)}</Text>
-              </VStack>
-            </ZStack>
-            <VStack alignment="leading" spacing={4} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
-              <Text font={15} fontWeight="semibold" foregroundStyle="label" lineLimit={1} minScaleFactor={0.75} monospacedDigit>
-                {`${selected.year}年${selected.month}月${selected.day}日 周${WEEKDAY_NAMES[info.weekday]}`}
-              </Text>
-              <HStack spacing={6}>
-                <Text font={13} foregroundStyle="secondaryLabel" lineLimit={1} minScaleFactor={0.75}>{info.footer}</Text>
-                <Text font={11} fontWeight="medium" lineLimit={1} fixedSize
-                  foregroundStyle={selectedIsToday ? '#e74748' : 'secondaryLabel'}
-                  padding={{ top: 2, bottom: 2, leading: 7, trailing: 7 }}
-                  background={<Capsule fill={selectedIsToday ? { light: '#fdecec', dark: 'rgba(231, 71, 72, 0.22)' } : 'tertiarySystemFill'} />}>
-                  {relativeDayLabel(today, selected)}
-                </Text>
-              </HStack>
-              {visibleBadges.length ? <HStack spacing={6} padding={{ top: 2 }}>
-                {visibleBadges.map(b => <TagChip text={b.text} color={b.color} bg={b.bg} />)}
-              </HStack> : null}
-            </VStack>
-            {selectedShift ? <ShiftBadge shift={selectedShift} width={50} height={24} font={12} insetText /> : null}
-          </HStack>
+          <DateDetail today={today} selected={selected} holidays={holidays} shifts={shiftState.config} />
         </Card>
       </VStack>
     </ScrollView>

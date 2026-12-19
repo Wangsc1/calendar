@@ -518,8 +518,9 @@ test('原生与旧宿主排序：锁定编辑项、允许移动，退出后选�
 })
 
 // 只检查桥接给 Scripting 的动画参数和视图边界，不模拟 iOS 插值。
-function monthPager(time, animated = true) {
+function monthPager(time, animated = true, native = false) {
   const r = runtime()
+  r.api.LazyHStack = native ? 'LazyHStack' : undefined
   if (animated) {
     r.env.Animation = { easeOut: seconds => ({ seconds }) }
     r.env.Transition = { pushFrom: edge => ({ edge }), opacity: () => ({ fade: true }) }
@@ -528,24 +529,28 @@ function monthPager(time, animated = true) {
   r.load('index.tsx')
   function read(width = 350) {
     const v = r.home()
-    const drag = all(v, 'VStack').find(n => n.props.onDragGesture).props.onDragGesture
+    const drag = all(v, native ? 'HStack' : 'VStack').find(n => n.props.onDragGesture).props.onDragGesture
     const readers = all(v, 'GeometryReader')
     assert.equal(readers.length, 1)
     const grid = readers[0].props.children({ size: { width, height: 356 } }).props
     assert.equal(grid.clipped, true)
     assert.equal(grid.frame.height, 356)
-    const page = grid.children.props
-    const cells = all(grid.children, vType(grid.children, 'DayCell'))
+    const scroll = native ? grid.children.props : null
+    const pages = native ? scroll.children.props.children : [grid.children]
+    const position = scroll?.scrollPosition
+    const current = native ? pages.find(node => node.props.key === position.value) : grid.children
+    const page = current.props
+    const cells = all(current, vType(current, 'DayCell'))
     const detail = all(v, 'ZStack').find(n => all(n, vType(v, 'DateDetail')).length).props
     assert.equal(cells.length, 42)
     assert.equal(all(grid.children, 'Text').length, 0) // 星期标题不在动画层
     const { selected } = all(v, vType(v, 'DateDetail'))[0].props
     const { year, month: m } = cells[14].props.d
     assert.equal(month(v), `${year}年 ${m}月`)
-    assert.equal(page.key, `${year}-${m}`)
-    return { v, drag, cells, selected, title: month(v), turn: grid.animation?.value,
+    assert.equal(page.key, `${year}-${native ? String(m).padStart(2, '0') : m}`)
+    return { v, drag, cells, selected, pages, scroll, position, title: month(v), turn: grid.animation?.value,
       fade: detail.animation?.value, detailTransition: detail.children.props.transition, r,
-      seconds: grid.animation?.animation.seconds, edge: page.transition?.edge }
+      seconds: grid.animation?.animation.seconds, edge: (scroll || page).transition?.edge }
   }
   return read
 }
@@ -699,4 +704,143 @@ test('邻月预热可取消且不额外发请求，跨年边界不计算越界�
     assert.equal(r.pending.length, requests)
     assert.equal(r.store.size, entries)
   }
+})
+
+function maintainPages(r) {
+  const event = [...r.timers].find(([,delay]) => delay === 280)
+  assert(event)
+  r.timers.delete(event[0])
+  event[0]()
+}
+
+test('原生横向分页：整页对齐、撤回与反向、连续跨年时标题同步，不触发二次推入', () => {
+  const read = monthPager('2026-12-19T00:00:00Z', true, true)
+  const first = read()
+  assert.equal(first.scroll.axes, 'horizontal')
+  assert.equal(first.scroll.scrollTargetBehavior, 'paging')
+  assert.equal(first.scroll.scrollIndicator, 'hidden')
+  assert.equal(first.position.anchor, 'center')
+  assert.equal(first.scroll.children.type, 'LazyHStack')
+  assert.equal(first.scroll.children.props.spacing, 0)
+  assert.equal(first.scroll.children.props.scrollTargetLayout, true)
+  assert.equal(all(first.v, 'VStack').filter(n => n.props.onDragGesture).length, 0)
+  assert.deepEqual([...first.pages].map(n => n.props.key), ['2026-10','2026-11','2026-12','2027-01','2027-02'])
+  for (const n of first.pages) {
+    assert.equal(n.props.frame.width, first.scroll.frame.width)
+    assert.equal(n.props.frame.height, 356)
+    assert.equal(all(n, vType(n, 'DayCell')).length, 42)
+  }
+  for (const invalid of [null, 202701, '2026-12', '2027-07']) first.position.onChanged(invalid)
+  assert.equal(read().title, first.title)
+  first.position.onChanged('2027-01')
+  const jan = read()
+  assert.equal(jan.title, '2027年 1月')
+  assert.equal(jan.scroll.key, first.scroll.key)
+  assert.equal(jan.turn, 0)
+  const timer = [...jan.r.timers].find(([,ms]) => ms === 280)[0]
+  jan.position.onChanged('2026-12')
+  const cancelled = read()
+  assert(!jan.r.timers.has(timer))
+  timer() // 已进入回调队列的旧任务也不能把窗口移走
+  assert.equal(read().position.value, '2026-12')
+  cancelled.position.onChanged('2027-01')
+  cancelled.position.onChanged('2027-02')
+  const feb = read()
+  assert.equal(feb.title, '2027年 2月')
+  assert.equal(feb.turn, 0)
+  assert.equal(feb.scroll.key, first.scroll.key)
+  maintainPages(feb.r)
+  const kept = read()
+  assert.equal(kept.position.value, '2027-02')
+  assert.equal(kept.pages[2], feb.pages[4])
+  first.position.onChanged('2026-12')
+  assert.equal(read().position.value, '2027-02')
+  kept.position.onChanged('2027-01')
+  assert.equal(read().title, '2027年 1月')
+  assert.deepEqual(read().selected, first.selected)
+})
+
+test('原生页复用、星期栏翻页、按钮中断、远距回今天和同月选中淡化', () => {
+  const read = monthPager('2026-06-15T00:00:00Z', true, true)
+  read() // 消化首次本地假日状态
+  const first = read()
+  first.drag.onEnded(motion(-110))
+  const july = read()
+  assert.equal(july.title, '2026年 7月')
+  assert.equal(july.edge, 'trailing')
+  assert.equal(july.turn, 1)
+  assert.equal(first.pages[3], july.pages[3])
+  button(july.v, 'chevron.right').action()
+  july.position.onChanged('2026-06')
+  assert.equal(read().position.value, '2026-08')
+  button(read().v, 'chevron.left').action()
+  const back = read()
+  assert.equal(back.position.value, '2026-07')
+  assert.equal(back.edge, 'leading')
+  assert.equal(back.turn, 3)
+  for (let i = 0; i < 10; i++) {
+    const v = read()
+    v.position.onChanged(v.pages.at(-1).props.key)
+    const end = read()
+    maintainPages(end.r)
+    const centered = read()
+    assert.equal(centered.pages.length, 5)
+    assert.equal(centered.pages[2].props.key, end.position.value)
+    assert.equal(centered.scroll.key, first.scroll.key)
+  }
+  const far = read()
+  button(far.v, 'arrow.uturn.backward').action()
+  far.position.onChanged(far.pages[0].props.key)
+  const today = read()
+  assert.equal(today.turn, far.turn + 1)
+  assert.notEqual(today.scroll.key, far.scroll.key)
+  assert.equal(today.title, first.title)
+  assert.deepEqual(today.selected, first.selected)
+  today.r.render(today.cells[13]).props.onTapGesture()
+  const picked = read()
+  assert.notEqual(picked.pages[2], today.pages[2])
+  assert.equal(picked.cells[13].props.selected, '2026-06-14')
+  button(picked.v, 'arrow.uturn.backward').action()
+  assert.equal(read().fade, 1)
+  assert.deepEqual(read().selected, first.selected)
+  assert.equal(read(315).cells[7].props.g.width, 45)
+})
+
+test('原生分页的年份边界没有空白页，页外月份不会触发额外假日请求', async () => {
+  for (const [time, outside, arrow] of [['1901-01-15', '1900-12', 'chevron.left'], ['2099-12-15', '2100-01', 'chevron.right']]) {
+    const read = monthPager(time + 'T00:00:00Z', true, true)
+    const first = read()
+    assert.equal(first.pages.length, 3)
+    first.position.onChanged(outside)
+    button(first.v, arrow).action()
+    assert.equal(read().title, first.title)
+    assert.equal(read().turn, 0)
+    for (const n of first.pages) for (const cell of all(n, vType(n, 'DayCell'))) first.r.render(cell)
+    await tick()
+    assert.deepEqual(first.r.pending.map(p => p.year), [Number(time.slice(0, 4))])
+  }
+})
+
+test('原生页仅更新本页休班标记，跨年邻月格、今日选择和清理后仍同步', async () => {
+  const read = monthPager('2026-12-19T00:00:00Z', true, true)
+  const { r } = read()
+  const before = read()
+  const jan1 = n => all(n, vType(n, 'DayCell')).find(({props: {d}}) => d.year === 2027 && d.month === 1 && d.day === 1)
+  const mark = n => all(r.render(jan1(n)), 'Text').some(t => t.props.children === '休')
+  assert.equal(mark(before.pages[2]), false)
+  await tick()
+  r.finish('元旦')
+  await tick()
+  const after = read()
+  assert(mark(after.pages[2]) && mark(after.pages[3]))
+  assert.equal(before.pages[4], after.pages[4])
+  after.cells[15].props.onSelect(after.cells[15].props.d)
+  const selected = read()
+  assert.notEqual(after.pages[2], selected.pages[2])
+  assert.equal(after.pages[4], selected.pages[4])
+  settings(selected.v).props.onClearHolidays()
+  const cleared = read()
+  assert.equal(mark(cleared.pages[2]), false)
+  assert.equal(mark(cleared.pages[3]), false)
+  assert.equal(cleared.pages[4], selected.pages[4])
 })

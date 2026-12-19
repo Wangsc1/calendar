@@ -46,6 +46,21 @@ export function readAppearance(): Appearance {
   try { legacy = Storage.get<unknown>(WEEK_START_KEY) } catch { /* 兼容1.1.0旧偏好 */ }
   return normalizeAppearance(raw, legacy)
 }
+// 首页和小组件可用默认值兜底，保存时则必须确认底稿可读，不能用显示兜底覆盖原偏好。
+export function appearanceForEdit(): Appearance | null {
+  try {
+    const raw = Storage.get<Partial<Appearance>>(APPEARANCE_KEY)
+    if (raw == null && Storage.contains(APPEARANCE_KEY)) return null
+    if (raw != null && (typeof raw !== 'object' || Array.isArray(raw) ||
+        (raw.schema !== undefined && raw.schema !== 2))) return null
+    let legacy: unknown
+    if (raw?.weekStart === undefined) {
+      legacy = Storage.get<unknown>(WEEK_START_KEY)
+      if (legacy == null && Storage.contains(WEEK_START_KEY)) return null
+    }
+    return normalizeAppearance(raw, legacy)
+  } catch { return null }
+}
 export function saveAppearance(value: Appearance): boolean {
   try { return Storage.set(APPEARANCE_KEY, normalizeAppearance(value)) } catch { return false }
 }

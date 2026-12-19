@@ -169,6 +169,10 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
       } finally { recovery.confirming = false }
     }
     const state = readShifts()
+    if (editor.conflict && state.failure === 'unreadable') {
+      setNotice('暂时无法载入最新排班，草稿仍保留，请稍后重试。')
+      return
+    }
     const approved = rebuild && state.failure === 'invalid' && state.invalidSnapshot === original.invalidSnapshot
     Object.assign(editor, createShiftEditor(state), { visible: true, rebuildSnapshot: approved ? state.invalidSnapshot : undefined })
     if (approved) editor.storageBroken = false
@@ -321,8 +325,8 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
       }}>
       {editor.storageBroken ? <Section header={<Text>排班保护</Text>}>
         <Text font={13} foregroundStyle="systemOrange">{notice || editor.saved.error}</Text>
-        <Button title="重试读取" action={() => { void recover(false) }} />
-        {editor.saved.failure === 'invalid' ? <Button title="重建排班…" role="destructive" action={() => { void recover(true) }} /> : null}
+        <Button title={editor.conflict ? '放弃草稿并载入最新排班' : '重试读取'} action={() => { void recover(false) }} />
+        {!editor.conflict && editor.saved.failure === 'invalid' ? <Button title="重建排班…" role="destructive" action={() => { void recover(true) }} /> : null}
       </Section> : <Section header={<Text>倒班显示</Text>}>
         <Picker title="倒班显示" pickerStyle="segmented" value={draft.enabled ? 1 : 0}
           onChanged={(value: number) => setDraft({ ...editor.draft, enabled: value === 1 })}>

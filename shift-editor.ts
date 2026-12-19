@@ -22,12 +22,12 @@ function editableSnapshot(config: ShiftSettings): string {
 // Home持有整个编辑会话，返回失败时草稿仍在；生命周期回调只读该稳定对象的最新值。
 export type ShiftEditor = {
   draft: ShiftSettings; saved: ShiftRead; visible: boolean; editError: boolean
-  storageBroken: boolean; rebuildSnapshot?: string; nextShiftSeq: number
+  storageBroken: boolean; conflict: boolean; rebuildSnapshot?: string; nextShiftSeq: number
 }
 export function createShiftEditor(state: ShiftRead): ShiftEditor {
   return {
     draft: state.config, saved: state, visible: false, editError: false,
-    storageBroken: Boolean(state.failure || state.error), nextShiftSeq: maxShiftSeq(state.config) + 1,
+    storageBroken: Boolean(state.failure || state.error), conflict: false, nextShiftSeq: maxShiftSeq(state.config) + 1,
   }
 }
 export function allocateShiftId(editor: ShiftEditor): string {
@@ -79,14 +79,19 @@ export function commitShiftEditor(editor: ShiftEditor): ShiftCommit {
     if (editor.editError) { editor.saved = { config: previous, error: null }; editor.editError = false }
     return { changed: false, state: editor.saved, error: null }
   }
-  if (editor.rebuildSnapshot !== undefined) {
-    const latest = readShifts()
-    if (latest.failure !== 'invalid' || latest.invalidSnapshot !== editor.rebuildSnapshot) {
-      editor.storageBroken = true
-      editor.rebuildSnapshot = undefined
-      editor.saved = latest
-      return failed('原配置已改变或无法再次读取，请重试读取')
-    }
+  // 普通保存也检查打开时的基线。Storage 不支持原子比较写入，复核与写入之间不等待异步操作。
+  const latest = readShifts()
+  if (latest.failure === 'unreadable') return failed('保存前无法读取原排班，请稍后重试')
+  const unchanged = editor.rebuildSnapshot !== undefined
+    ? latest.failure === 'invalid' && latest.invalidSnapshot === editor.rebuildSnapshot
+    : !latest.failure && JSON.stringify(latest.config) === JSON.stringify(validateShifts(previous))
+  if (!unchanged) {
+    editor.storageBroken = true
+    editor.conflict = true
+    editor.rebuildSnapshot = undefined
+    const error = '原排班已在其他地方更改，本次未覆盖。草稿已保留；请重新进入倒班设置，载入最新排班后再修改。'
+    editor.saved = { ...latest, error }
+    return { changed: false, state: editor.saved, error }
   }
   if (!saveShifts(value)) return failed('保存失败，请稍后重试')
   editor.draft = value

@@ -449,6 +449,8 @@ test('s9999 回退分配不复用原班次；替换重置、仅查看零写入',
   });
   assert.equal(e.commitShiftEditor(editor).changed, false);
   assert.equal(r.store.size, 0)
+  // 模拟已有排班，保存前必须能从存储读到相同的基线。
+  r.store.set(shifts.SHIFTS_KEY,c)
   editor.draft = {
     ...editor.draft,
     shifts: c.shifts.slice(0, 1)
@@ -569,8 +571,18 @@ function monthPager(time, animated = true, setup = () => {}) {
     const edge = animated ? (delta >= 0 ? 'trailing' : 'leading') : undefined
     let current, preview, slots = []
     if (track.offset) {
-      slots = track.children.props.children.map(v => ({ ...v.props,
-        offset: { x: v.props.offset.x + track.offset.x, y: 0 }, position: Math.round(v.props.offset.x / width) }))
+      slots = track.children.props.children.map(v => {
+        const layers = v.props.children
+        assert.equal(v.type, 'ZStack')
+        assert(layers.length === 1 || layers.length === 2)
+        if (layers.length === 2) {
+          assert.notEqual(layers[0].props.key,layers[1].props.key)
+          assert.equal(layers[1].props.background.light,'#ffffff')
+          assert.equal(layers[1].props.background.dark,'#1c1c1e')
+        }
+        return { ...v.props, layers, children:layers.at(-1),
+          offset: { x: v.props.offset.x + track.offset.x, y: 0 }, position: Math.round(v.props.offset.x / width) }
+      })
       assert.equal(slots.length, 3)
       assert(slots.every(s => s.transition.identity))
       current = slots.find(s => s.position === pager.index)
@@ -1373,12 +1385,231 @@ test('录屏回归：从2026年10月和2027年3月回到12月，标题、按钮�
     assert.equal(rest.track.offset.x,start.track.offset.x)
     assert.equal(rest.title,start.title)
     assert.equal(rest.current.children,target.children)
-    // 原出发页在屏幕外。往回翻应进入真正相邻的月份，不能跳回远月。
+    // 同一邻月从预备帧到反向滑入一直存在，无第二次挂载等待。
+    const neighbor=stage.current.layers[0]
+    assert.equal(rest.preview.layers[0],neighbor)
     rest.drag.onEnded(motion(distance<0?100:-100))
     const adjacent=read(358)
-    assert.equal(adjacent.pager.preview.selectToday,false)
-    adjacent.grid.overlay.props.onAppear()
+    assert.equal(adjacent.pager.preview,null)
+    assert.equal(adjacent.grid.overlay,undefined)
+    assert.equal(adjacent.current.children,neighbor)
+    assert.equal(adjacent.turn,rest.turn+1)
     assert.equal(read(358).title,distance<0?'2026年 11月':'2027年 1月')
     assert.deepEqual(read(358).selected,first.selected)
+  }
+})
+
+test('普通倒班保存前检查基线：其他窗口改名、改起算日、删除或写入坏数据时拒绝覆盖', () => {
+  for (const change of ['name','anchor','delete','invalid']) {
+    const r=runtime(), s=r.load('shifts.ts'), k=s.SHIFTS_KEY
+    const old={...s.defaultShifts(),enabled:true,cycleRule:'list-daily-v1',anchorDate:'2026-11-30',anchorIndex:0}
+    r.store.set(k,old)
+    const draw=shiftScreen(r), list=draw()
+    all(list,'Picker')[0].props.onChanged(0)
+    const latest=JSON.parse(JSON.stringify(old))
+    if(change==='name') latest.shifts[0].name='外勤'
+    if(change==='anchor') latest.anchorDate='2026-12-14'
+    if(change==='invalid') latest.schema=77
+    if(change==='delete') r.store.delete(k); else r.store.set(k,latest)
+    list.props.onDisappear()
+    assert.equal(r.store.get(k),change==='delete'?undefined:latest)
+    draw().props.onAppear()
+    assert.equal(all(draw(),'Picker').length,0)
+    assert.match(JSON.stringify(draw()),/本次未覆盖/)
+    const get=r.Storage.get
+    r.Storage.get=x=>{if(x===k) throw Error('unreadable');return get(x)}
+    button(draw(),'放弃草稿并载入最新排班').action()
+    assert.match(JSON.stringify(draw()),/草稿仍保留/)
+    r.Storage.get=get
+    button(draw(),'放弃草稿并载入最新排班').action()
+    if(change==='invalid') assert.equal(all(draw(),'Picker').length,0)
+    else {
+      const picker=all(draw(),'Picker')[0]
+      assert.equal(picker.props.value,change==='delete'?0:1)
+      picker.props.onChanged(change==='delete'?1:0)
+      draw().props.onDisappear()
+      const saved=s.readShifts().config
+      assert.equal(saved.enabled,change==='delete')
+      if(change!=='delete') {
+        assert.equal(saved.shifts[0].name,latest.shifts[0].name)
+        assert.equal(saved.anchorDate,latest.anchorDate)
+      }
+    }
+  }
+})
+
+test('保存前临时不可读时原倒班不变，恢复后可沿用草稿重试', () => {
+  const r=runtime(),s=r.load('shifts.ts'), k=s.SHIFTS_KEY
+  const old={...s.defaultShifts(),enabled:true,cycleRule:'list-daily-v1',anchorDate:'2026-11-30',anchorIndex:0}
+  r.store.set(k,old)
+  const draw=shiftScreen(r), get=r.Storage.get
+  all(draw(),'Picker')[0].props.onChanged(0)
+  r.Storage.get=x=>x===k?null:get(x)
+  draw().props.onDisappear()
+  assert.equal(r.store.get(k),old)
+  r.Storage.get=get
+  draw().props.onAppear()
+  assert.equal(all(draw(),'Picker')[0].props.value,0)
+  draw().props.onDisappear()
+  assert.equal(s.readShifts().config.enabled,false)
+  assert.equal(s.readShifts().config.anchorDate,old.anchorDate)
+})
+
+test('外观初读失败只回退显示；改动前复读，失败拒写，恢复后保留其他字段', () => {
+  for(const failure of ['throw','null','legacy']) {
+    const r=runtime(),c=r.load('calendar.ts'), k=c.APPEARANCE_KEY, get=r.Storage.get
+    const value={...c.defaultAppearance(),weekStart:0,todayShape:'square'}
+    value.fonts.month.lunar=11
+    const legacy=failure==='legacy'
+    if(legacy) r.store.set(c.WEEK_START_KEY,0);else r.store.set(k,value)
+    r.Storage.get=x=>{
+      if(x!==(legacy?c.WEEK_START_KEY:k)) return get(x)
+      if(failure==='throw') throw Error('unreadable')
+      return null
+    }
+    r.load('index.tsx')
+    const node=settings(r.home()),state=[], draw=()=>r.render(node,state)
+    const pick=all(draw(),'Picker')[1]
+    pick.props.onChanged('dot')
+    assert.equal(status(draw()),'error')
+    assert.equal(r.store.get(k),legacy?undefined:value)
+    r.Storage.get=get
+    pick.props.onChanged('dot')
+    const saved=r.store.get(k)
+    assert.equal(saved.weekStart,0)
+    assert.equal(saved.holidayStyle,'dot')
+    if(!legacy) {
+      assert.equal(saved.todayShape,'square')
+      assert.equal(saved.fonts.month.lunar,11)
+    }
+  }
+})
+
+test('首页跨年逐年显示：本年先到不等上年；清理后迟到的结果不能恢复任一年', async () => {
+  for(const clear of [false,true]) {
+    const read=monthPager('2027-01-01T04:00:00Z'), {r}=read()
+    const visible=()=>settings(read().v).props.holidays.find(x=>x.data?.year===2027)?.data.days[0].name
+    const marked=()=>all(r.render(read().cells.find(c=>c.props.d.month===1&&c.props.d.day===1)),'Text').some(t=>t.props.children==='休')
+    await tick()
+    assert.equal(r.pending.length,2)
+    assert.equal(marked(),false)
+    r.pending.find(p=>p.year===2027).finish('元旦');await tick()
+    assert.equal(visible(),'元旦')
+    assert.equal(marked(),true)
+    if(clear) settings(read().v).props.onClearHolidays()
+    r.pending.find(p=>p.year===2026).finish('另一个年份');await tick()
+    assert.equal(visible(),clear?undefined:'元旦')
+    assert.equal(marked(),!clear)
+    assert.equal(r.store.has(key(2026)),!clear)
+  }
+})
+
+test('跨年手动同步被清理打断，早到的年份不会误报成功', async () => {
+  const r=runtime();r.load('index.tsx')
+  const page=settings(r.home()).props
+  await tick();r.finish(null);await tick()
+  const sync=page.onRefreshHolidays();await tick()
+  r.pending.find(p=>p.year===2027).finish('元旦');await tick()
+  assert(settings(r.home()).props.holidays.some(x=>x.data?.year===2027))
+  page.onClearHolidays()
+  r.pending.find(p=>p.year===2026).finish('旧');await tick()
+  assert.equal((await sync).type,'info')
+  assert.equal(r.store.has(key(2027)),false)
+})
+
+test('小组件等待跨年数据期间发生同步、清理或读取失败，首轮出图即核对各年状态',async()=>{
+  for(const change of ['update','clear','unreadable']) {
+    const r=runtime();r.setTime('2026-12-30T06:00:00Z')
+    const record=off=>({year:2026,papers:['https://www.gov.cn/example'],days:[{name:'测试',date:'2026-12-30',isOffDay:off}]})
+    r.store.set(key(2026),{at:Date.parse('2026-12-29'),data:record(true)})
+    r.load('widget.tsx');await tick()
+    assert.deepEqual(r.pending.map(p=>p.year),[2027])
+    if(change==='update') r.store.set(key(2026),{at:Date.parse('2026-12-30'),data:record(false)})
+    if(change==='clear') r.store.delete(key(2026))
+    if(change==='unreadable') {
+      const get=r.Storage.get
+      r.Storage.get=k=>{if(k===key(2026)) throw Error('read failed');return get(k)}
+    }
+    r.finish(null);await tick()
+    const marks=all(r.widget().v,'Text').map(t=>t.props.children).filter(x=>x==='休'||x==='班')
+    assert.deepEqual(marks,change==='update'?['班']:change==='clear'?[]:['休'])
+    assert.equal(r.pending.length,0)
+  }
+})
+
+test('小组件联网成功但数据未能落盘，出图前复读不会丢掉新结果',async()=>{
+  const r=runtime();r.setTime('2027-01-01T04:00:00Z')
+  const set=r.Storage.set
+  r.Storage.set=(k,v)=>k===key(2027)?false:set(k,v)
+  r.load('widget.tsx');await tick();r.finish('元旦');await tick()
+  assert.equal(r.store.has(key(2027)),false)
+  assert(all(r.widget().v,'Text').some(t=>t.props.children==='休'))
+})
+
+test('北京时间跨日回今天：时钟先到、挂载先到或仅兜底到达，均不得提交昨天', () => {
+  for(const [from,to,label] of [
+    ['2026-12-19','2026-12-20','2026年 12月'],
+    ['2026-12-31','2027-01-01','2027年 1月'],
+    ['2028-02-29','2028-03-01','2028年 3月'],
+  ]) for(const order of ['clock','appear','guard']) for(const direction of [-1,1]) {
+    const read=monthPager(from+'T15:59:55.000Z'),first=read(),r=first.r
+    button(first.v,direction===1?'chevron.right':'chevron.left').action()
+    r.setTime(from+'T15:59:59.950Z')
+    button(read().v,'arrow.uturn.backward').action()
+    const stage=read(),clock=[...r.timers].find(([,delay])=>delay===5500)[0]
+    const appear=stage.grid.overlay.props.onAppear
+    let reloads=0
+    r.Widget.reloadAll=()=>reloads++
+    assert.equal(r.timers.get(stage.pager.commitPreview),900)
+    r.setTime(from+'T16:00:00.100Z')
+    if(order==='appear') {appear();read()}
+    r.setTime(from+'T16:00:00.500Z')
+    if(order!=='guard') clock()
+    else stage.pager.commitPreview()
+    const now=read()
+    assert.equal(now.title,label)
+    assert.equal(reloads,1)
+    assert.equal(now.pager.preview,null)
+    assert.equal(now.cells[14].props.today,to)
+    assert.equal(now.cells[14].props.selected,to)
+    assert.equal(now.current.offset.x,0)
+    assert(!all(now.v,'Image').some(n=>n.props.systemName==='arrow.uturn.backward'))
+    appear();stage.pager.commitPreview()
+    assert.equal(read().title,label)
+    assert.equal(read().cells[14].props.selected,to)
+    assert.equal(read().turn,now.turn)
+  }
+})
+
+test('从远月返回再反向：预装邻月节点复用，连续点击与滑动不排队，过期回调不抢页', () => {
+  for(const distance of [-24,-3,-2,-1,1,2,3,24]) for(const dir of [-1,1]) {
+    const read=monthPager('2026-12-19T06:53:00Z'), first=read()
+    const arrow=(v,d)=>button(v,d===1?'chevron.right':'chevron.left').action()
+    for(let i=0;i<Math.abs(distance);++i) arrow(first.v,Math.sign(distance))
+    const far=read()
+    button(far.v,'arrow.uturn.backward').action()
+    const stage=read()
+    assert.equal(stage.current.children,far.current.children)
+    stage.grid.overlay.props.onAppear()
+    const back=read(),slot=back.slots.find(s=>s.offset.x===dir*350)
+    assert.equal(back.title,first.title)
+    assert.equal(back.preview.children,far.current.children)
+    assert.equal(back.current.layers.length,1)
+    assert.equal(back.slots.reduce((n,s)=>n+s.layers.length,0),Math.abs(distance)>1?4:3)
+    if(Math.abs(distance)>1 && dir===Math.sign(distance)) assert.equal(slot.layers[0],stage.current.layers[0])
+    arrow(back.v,dir)
+    const adjacent=read()
+    assert.equal(adjacent.title,dir===1?'2027年 1月':'2026年 11月')
+    assert.equal(adjacent.current.children,slot.layers[0])
+    assert.equal(adjacent.pager.preview,null)
+    assert.equal(adjacent.pager.departure,null)
+    assert.equal(adjacent.turn,back.turn+1)
+    assert(![...adjacent.r.timers.values()].includes(900))
+    assert(adjacent.slots.every(s=>s.layers.length===1))
+    stage.grid.overlay.props.onAppear()
+    assert.equal(read().title,adjacent.title)
+    adjacent.drag.onEnded(motion(-dir*100));arrow(adjacent.v,-dir);arrow(adjacent.v,-dir)
+    assert.equal(read().turn,adjacent.turn+3)
+    assert.equal(read().title,first.title)
   }
 })

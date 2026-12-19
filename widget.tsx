@@ -38,7 +38,16 @@ async function run() {
     return
   }
   const byYear = new Map(results)
-  const holidays = holidayYears(range).map(y => byYear.get(y) ?? localHoliday(y, scriptingHolidayIO))
+  // 等待另一年时，App 可能已同步或清理了先返回的年份。以出图前的实际缓存为准，
+  // 但不要用一次读取失败或旧缓存覆盖本次联网成功却未能落盘的有效结果。
+  const holidays = holidayYears(range).map(year => {
+    const result = byYear.get(year)
+    const latest = localHoliday(year, scriptingHolidayIO)
+    if (!result) return latest
+    if (latest.readFailed && result.data) return result
+    if (result.status === 'unsaved' && (latest.at ?? 0) <= (result.at ?? 0)) return result
+    return latest
+  })
   const size = Widget.displaySize
   if (mode === 'day') {
     // 小号使用原生文字和系统小组件边距，避免SVG在内容区内被二次缩放。

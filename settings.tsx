@@ -1,6 +1,6 @@
 import { Button, Capsule, HStack, Image, List, NavigationLink, Picker, ProgressView, RoundedRectangle, Section, Spacer, Text, VStack, Widget, ZStack, useEffect, useMemo, useState } from 'scripting'
 import type { VirtualNode } from 'scripting'
-import { Appearance, WEEKDAY_NAMES, chinaToday, saveAppearance, normalizeAppearance } from './calendar'
+import { Appearance, WEEKDAY_NAMES, chinaToday, appearanceForEdit, saveAppearance, normalizeAppearance } from './calendar'
 import { HolidayCacheSummary, HolidayResult, readHolidayCacheSummary } from './holidays'
 import type { HolidayReport } from './home-holidays'
 import { ShiftSettingsPage } from './shift-settings'
@@ -121,12 +121,12 @@ export function SettingsPage({
     if (requestWidgetRefresh()) showToast('已请求刷新桌面小组件', 'success')
     else showToast('未能请求刷新桌面小组件', 'error')
   }
-  // 连续 Picker 回调可能共用旧的 props；只合并刚改的字段，写入失败不推进快照。
-  const [appearance] = useState({ committed: settings })
+  // 每次只在最新可读偏好上合并一个字段，不依赖连续回调共用的旧 props。
   const persist = (change: Partial<Appearance>, notify = false) => {
-    const value = normalizeAppearance({ ...appearance.committed, ...change })
+    const base = appearanceForEdit()
+    if (!base) { showToast('无法读取原外观设置，未保存，请稍后重试', 'error'); return }
+    const value = normalizeAppearance({ ...base, ...change })
     if (!saveAppearance(value)) { showToast('设置未保存，请稍后重试', 'error'); return }
-    appearance.committed = value
     setSettings(value)
     if (!requestWidgetRefresh()) showToast('设置已保存，未能请求刷新小组件', 'warning')
     else if (notify) showToast('每周首日已更新并请求刷新组件', 'success')

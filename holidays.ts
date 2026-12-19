@@ -6,7 +6,7 @@ declare const UUID: { string(): string } | undefined
 export type HolidayDay = { name: string; date: string; isOffDay: boolean }
 export type HolidayData = { year: number; papers: string[]; days: HolidayDay[] }
 export type HolidayResult = {
-  data: HolidayData | null; source: string; changed: boolean; at?: number
+  data: HolidayData | null; source: string; changed: boolean; at?: number; readFailed?: boolean
   status: 'saved' | 'unsaved' | 'local' | 'offline' | 'unavailable' | 'superseded'
 }
 export interface HolidayIO {
@@ -60,7 +60,9 @@ export function localHoliday(year: number, io: HolidayIO): HolidayResult {
       at = typeof entry.at === 'number' && Number.isFinite(entry.at) ? entry.at : 0
       source = `${year}年缓存`
     }
-  } catch { /* 损坏缓存不影响内置数据 */ }
+  } catch {
+    return { data, source, at, changed: false, status: data ? 'local' : 'unavailable', readFailed: true }
+  }
   return { data, source, at, changed: false, status: data ? 'local' : 'unavailable' }
 }
 
@@ -101,7 +103,7 @@ export function loadHoliday(year: number, io: HolidayIO, force = false, now = Da
     const changed = !local.data || JSON.stringify(local.data.days) !== JSON.stringify(data.days)
     let saved = false
     try { if (marked) saved = io.set(key, { data, at: now }) } catch { /* 本次仍显示已验证数据 */ }
-    return { data, changed, status: saved ? 'saved' : 'unsaved', source: `${year}年联网${saved ? '已缓存' : '（缓存写入失败）'}` }
+    return { data, changed, at: now, status: saved ? 'saved' : 'unsaved', source: `${year}年联网${saved ? '已缓存' : '（缓存写入失败）'}` }
   }).finally(() => { if (pending.get(year) === request) pending.delete(year) })
   pending.set(year, request)
   return request

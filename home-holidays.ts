@@ -41,25 +41,24 @@ export function useHomeHolidays(viewYears: number[], weekStart: number, displayY
       session.latest.set(year, task)
       return task
     })
-    // 通知依据实际写入，不依赖当前页面是否仍订阅该年度。清理后整批作废。
-    const results = await Promise.all(requests)
+    const current = (i: number) => session.alive && generation === session.generation &&
+      session.latest.get(years[i]) === requests[i]
+    // 首页逐年发布；汇总提示和刷新请求仍按整批处理，不让慢年份挡住已到的数据。
+    const results = await Promise.all(requests.map(async (task, i) => {
+      const result = await task
+      if (current(i) && session.values.get(years[i]) !== result) {
+        session.values.set(years[i], result)
+        publish()
+      }
+      return result
+    }))
     if (notifyChanges && session.alive && generation === session.generation && results.some(r => r.status === 'saved' && r.changed)) {
       requestWidgetRefresh()
     }
-    let applied = false
-    const accepted = results.map((r, i): HolidayResult => {
-      const year = years[i]
-      if (session.latest.get(year) !== requests[i]) {
-        return { data: null, source: `${year}年请求已失效`, status: 'superseded', changed: false }
-      }
-      if (session.values.get(year) !== r) {
-        session.values.set(year, r)
-        applied = true
-      }
-      return r
+    // 早到的年份之后也可能被清理、手动同步或其他请求替代。
+    return results.map((r, i): HolidayResult => current(i) ? r : {
+      data: null, source: `${years[i]}年请求已失效`, status: 'superseded', changed: false,
     })
-    if (applied) publish()
-    return accepted
   }
   useEffect(() => {
     const force = session.first

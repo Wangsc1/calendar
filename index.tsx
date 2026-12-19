@@ -194,8 +194,7 @@ type SwipeEnd = {
   translation: { width: number; height: number }
   predictedEndTranslation?: { width: number; height?: number }
 }
-const MIN_SWIPE = 18
-const PAGE_SWIPE = 50
+const MIN_SWIPE = 12
 const REPLAY_WINDOW_MS = 32
 function swipeDirection({ translation, predictedEndTranslation }: SwipeEnd): -1 | 0 | 1 {
   const x = translation.width, distance = Math.abs(x), vertical = Math.abs(translation.height)
@@ -203,13 +202,9 @@ function swipeDirection({ translation, predictedEndTranslation }: SwipeEnd): -1 
       distance < MIN_SWIPE || distance < vertical * 1.5) return 0
   const dx = predictedEndTranslation?.width ?? x
   const dy = Math.abs(predictedEndTranslation?.height ?? translation.height)
-  // 以实际横移定方向。明显回拉、转成纵滚仍取消；长滑不因松手时减速或轻微偏斜失效。
-  if (x * dx < 0 || dy > Math.max(distance, Math.abs(dx))) return 0
-  if (distance < PAGE_SWIPE) {
-    // 短划只有在预测位移显示明确横向甩动时才触发；越短，要求的惯性越大。
-    const threshold = distance < 24 ? 90 : PAGE_SWIPE
-    if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.abs(dx) < Math.max(threshold, dy * 1.5)) return 0
-  }
+  // 短滑和长滑都按实际横移翻页，不要求额外惯性。预测值只排除明显回拉和转向纵滚。
+  const verticalBias = distance < 50 ? 1.5 : 1
+  if (x * dx < 0 || (dy > distance && dy * verticalBias > Math.abs(dx))) return 0
   return x < 0 ? 1 : -1
 }
 type Pager = ReturnType<typeof useMonthPage>

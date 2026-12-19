@@ -676,11 +676,11 @@ test('首页滑动按方向推入整月，跨年、连续及反向手势不丢�
   assert.deepEqual(read().selected, start.selected)
 })
 
-test('短滑、纵向滚动和年份边界不翻页；缺少动画接口时仍可滑动', () => {
+test('轻微移动、纵向滚动和年份边界不翻页；缺少动画接口时仍可滑动', () => {
   for (const [time, dx] of [['1901-01-15T00:00:00Z', 100], ['2099-12-15T00:00:00Z', -100]]) {
     const read = monthPager(time)
     const first = read()
-    for (const d of [motion(-dx, 120), motion(-Math.sign(dx) * 49), motion(dx)]) {
+    for (const d of [motion(-dx, 120), motion(-Math.sign(dx) * 11), motion(dx)]) {
       first.drag.onEnded(d)
       assert.equal(read().title, first.title)
       assert.equal(read().turn, 0)
@@ -827,7 +827,7 @@ test('截图回归：开启倒班，2026 年 12 月连续翻至 2027 年 4 月�
 test('切月撤回、快速反向、远距回今天和同月消除选择不依赖横向滚动位置', async () => {
   const read = monthPager('2026-06-15T00:00:00Z')
   const first = read()
-  first.drag.onEnded(motion(-20))
+  first.drag.onEnded(motion(-10))
   assert.equal(read().turn, 0)
   first.drag.onEnded(motion(-130))
   first.drag.onEnded(motion(130))
@@ -914,10 +914,10 @@ test('松手与点击箭头共用完整动画：方向、曲线、页宽、节�
   }
 })
 
-test('短拖、回拉和斜向滚动不触发；明确的轻甩和长滑都只翻一个月', () => {
+test('轻微移动、回拉和斜向滚动不触发；明确的轻甩和长滑都只翻一个月', () => {
   const read = monthPager('2026-06-15T00:00:00Z'), first = read()
   const send = (x,y,dx,dy) => read().drag.onEnded({translation:{width:x,height:y},predictedEndTranslation:{width:dx,height:dy}})
-  for (const event of [[12,0,180,0],[40,0,49,0],[-100,0,60,0],[110,105,250,10],[55,2,63,90],[0,30,0,70]]) {
+  for (const event of [[11,0,180,0],[12,10,49,0],[-100,0,60,0],[110,105,250,10],[55,2,63,90],[0,30,0,70]]) {
     send(...event)
     const same = read()
     assert.equal(same.title,first.title)
@@ -963,7 +963,7 @@ test('月历只注册松手回调：无拖动订阅、位移计时器和额外�
   await tick()
   assert.deepEqual(Object.keys(first.drag).sort(), ['minDistance','onEnded'])
   const requests = first.r.pending.length, timers = first.r.timers.size
-  for (let i=0;i<60;i++) first.drag.onEnded(motion(37))
+  for (let i=0;i<60;i++) first.drag.onEnded(motion(9))
   const stable = read()
   assert.equal(stable.current.offset.x,0)
   assert.equal(stable.turn,0)
@@ -1333,7 +1333,7 @@ test('录屏回归：从2026年12月翻到2027年9月再返回，每次落定只
   check(read(358),0)
 })
 
-test('快速交替滑动和点击箭头，始终整页停稳，回今天的预备页不被短拖打断', async () => {
+test('快速交替滑动和点击箭头，始终整页停稳，回今天的预备页不被轻微移动打断', async () => {
   const read = monthPager('2026-12-19T00:00:00Z')
   const first=read()
   for(let i=0;i<8;i++) {
@@ -1346,7 +1346,7 @@ test('快速交替滑动和点击箭头，始终整页停稳，回今天的预�
   }
   button(read().v,'arrow.uturn.backward').action()
   const stage=read()
-  stage.drag.onEnded(motion(30))
+  stage.drag.onEnded(motion(10))
   assert.equal(read().pager.preview,stage.pager.preview)
   await read.finishReturn()
   assert.equal(read().title,first.title)
@@ -1687,7 +1687,7 @@ test('连续松手的时间戳重复、回退或被异常值污染后仍能响�
 test('纵滚、反向回拉和短距离误触不翻页，也不能阻塞下一次有效滑动',()=>{
   for(const parallel of [true,false]) {
     const read=swipeHost(parallel), first=read()
-    for(const [x,y,px,py] of [[-56,100,-152,163],[12,0,240,2],[38,3,44,2],[21,1,60,1],[110,7,-90,3],[-32,3,-250,220]]) {
+    for(const [x,y,px,py] of [[-56,100,-152,163],[11,0,240,2],[38,34,44,2],[10,1,60,1],[110,7,-90,3],[-32,3,-250,220]]) {
       first.drag.onEnded(swipeSample(x,y,px,py,999999))
     }
     assert.equal(read().turn,0)
@@ -1696,5 +1696,46 @@ test('纵滚、反向回拉和短距离误触不翻页，也不能阻塞下一�
     const grid=read(),cell=grid.cells[15]
     grid.r.render(cell).props.onTapGesture()
     assert.deepEqual(read().selected,cell.props.d)
+  }
+})
+
+test('短滑无需甩动：两条手势路径实际横移达到12pt即可翻月，双向只走一页',()=>{
+  for(const parallel of [true,false]) {
+    const read=swipeHost(parallel), first=read()
+    assert.equal(first.drag.minDistance,12)
+    let turns=0
+    for(const distance of [12,13,15,18,20,23,24,30,37,40,49,50]) {
+      for(const sign of [-1,1]) {
+        const x=sign*distance
+        first.drag.onEnded(swipeSample(x,2,x,2,1000+120*turns))
+        const after=read()
+        assert.equal(after.turn,++turns)
+        assert.equal(after.title,sign===-1?'2027年 1月':first.title)
+        assert.equal(after.current.offset.x,0)
+        assert.deepEqual(after.selected,first.selected)
+        assert.equal(after.seconds,.20)
+      }
+    }
+  }
+})
+
+test('连续短滑支持慢停、无预测和轻甩；不足12pt、纵滑、回拉仍不翻页',()=>{
+  for(const parallel of [true,false]) {
+    const read=swipeHost(parallel), first=read()
+    for(const [x,y,px,py] of [[11.9,0,220,0],[-8,1,-200,0],[12,9,180,2],[15,1,-40,1],[19,4,36,82]]) {
+      first.drag.onEnded(swipeSample(x,y,px,py,900))
+    }
+    assert.equal(read().turn,0)
+    const samples=[swipeSample(-12,0,-12,0,1000),swipeSample(-18,3,-2,2,1120),
+      {translation:{width:-15,height:1},time:1240},swipeSample(-21,1,-60,1,1360),
+      swipeSample(38,3,44,2,1480),swipeSample(40,0,49,0,1600)]
+    for(const [i,sample] of samples.entries()) {
+      first.drag.onEnded(sample)
+      assert.equal(read().turn,i+1)
+    }
+    assert.equal(read().title,'2027年 2月')
+    // 既有长滑的纵向容差不因短滑放宽而收紧。
+    first.drag.onEnded(swipeSample(70,5,115,90,1720))
+    assert.equal(read().title,'2027年 1月')
   }
 })

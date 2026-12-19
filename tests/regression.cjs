@@ -525,11 +525,11 @@ function monthPager(time, animated = true, setup = () => {}) {
   setup(r)
   if (animated) {
     r.env.Animation = { easeOut: seconds => ({ seconds }) }
-    r.env.Transition = { pushFrom: edge => ({ edge }), opacity: () => ({ fade: true }) }
+    r.env.Transition = { pushFrom: () => assert.fail('日期轨道不能叠加推入过渡'), identity: () => ({ identity: true }), opacity: () => ({ fade: true }) }
   }
   r.setTime(time)
   r.load('index.tsx')
-  const bodyState = []
+  const bodyState = [], railState = []
   function read(width = 350) {
     const v = r.home()
     const body = all(v, vType(v, 'MonthBody'))[0]
@@ -542,16 +542,28 @@ function monthPager(time, animated = true, setup = () => {}) {
     assert.equal(all(region, 'VStack').filter(n => n.props.frame?.height === 356).length, 1)
     const readers = all(region, 'GeometryReader')
     assert.equal(readers.length, 1)
-    const grid = readers[0].props.children({ size: { width, height: 356 } }).props
+    const rail = readers[0].props.children({ size: { width, height: 356 } })
+    const grid = (typeof rail.type === 'function' ? r.render(rail, railState) : rail).props
     assert.equal(grid.clipped, true)
     assert.equal(grid.frame.height, 356)
     assert.equal(all(grid.children, 'ScrollView').length, 0)
     const track = grid.children.props
-    const slots = track.children.map(v => v.props)
-    assert.equal(slots.length, 2)
-    assert.equal(slots.filter(slot => !slot.disabled).length, 1)
-    const current = slots.find(slot => !slot.disabled)
-    const preview = slots.find(slot => slot.disabled)
+    const pager = body.props.pager
+    const delta = (pager.view.year - pager.origin.year) * 12 + pager.view.month - pager.origin.month
+    const edge = animated ? (delta >= 0 ? 'trailing' : 'leading') : undefined
+    let current, preview, slots = []
+    if (track.offset) {
+      slots = track.children.props.children.map(v => ({ ...v.props,
+        offset: { x: v.props.offset.x + track.offset.x, y: 0 }, position: rail.props.anchor + v.props.offset.x / width }))
+      assert.equal(slots.length, 3)
+      assert(slots.every(s => s.transition.identity))
+      current = slots.find(s => s.position === pager.index)
+      const direction = Math.sign(current.offset.x) || Math.sign(delta) || 1
+      preview = slots.find(s => s.position === pager.index - direction) || {children:null}
+    } else {
+      current = {children:grid.children, offset:{x:0}}
+      preview = {children:null}
+    }
     const page = current.children.props
     const rows = all(current.children, 'HStack')
     assert.equal(rows.length, 6)
@@ -564,9 +576,9 @@ function monthPager(time, animated = true, setup = () => {}) {
     const { year, month: m } = cells[14].props.d
     assert.equal(month(v), `${year}年 ${m}月`)
     assert.equal(page.key, `${year}-${m}`)
-    return { v, drag, cells, selected, weekdays, current, preview, track, region, title: month(v), turn: grid.animation?.value,
+    return { v, drag, cells, selected, weekdays, current, preview, track, region, slots, rail, title: month(v), turn: grid.animation?.value,
       fade: detail.animation?.value, detailTransition: detail.children.props.transition, r,
-      seconds: grid.animation?.animation.seconds, edge: track.transition?.edge }
+      seconds: grid.animation?.animation.seconds, edge }
   }
   return read
 }
@@ -836,7 +848,7 @@ test('跟手位移等于拖动距离，跨年交接只移动剩余距离，真�
   drag.onEnded(motion(-220))
   const after = read()
   assert.equal(after.turn, 1)
-  assert.equal(after.track.key, first.track.key)
+  assert.equal(after.track.transition, undefined)
   assert.equal(after.current.key, before.preview.key)
   assert.equal(after.preview.key, before.current.key)
   assert.equal(after.current.children, before.preview.children)
@@ -885,7 +897,7 @@ test('纵向滑动、年份边界、离开、后台与旧宿主均不留下半�
     const first = read()
     first.drag.onChanged(motion(dx))
     assert.equal(read().current.offset.x, 0)
-    assert.equal(read().preview.children, null)
+    assert.equal(read().slots.find(s => s.position === -Math.sign(dx)).children, null)
     first.drag.onChanged(motion(-dx, 160))
     assert.equal(read().current.offset.x, 0)
     first.drag.onChanged(motion(-dx))
@@ -903,4 +915,67 @@ test('纵向滑动、年份边界、离开、后台与旧宿主均不留下半�
   assert.equal(legacy().current.offset.x, 0)
   legacy().drag.onEnded(motion(-120))
   assert.equal(legacy().title, '2026年 7月')
+})
+
+test('只重绘位移组件即可连续拖动：不重测宽、不创建新月份、不改变日期或假日状态', async () => {
+  const read = monthPager('2026-12-19T00:43:00Z', true, r => {
+    r.store.set('calendar.shifts.v1', { ...r.load('shifts.ts').defaultShifts(), enabled: true,
+      anchorDate: '2026-12-19', anchorIndex: 0, cycleRule: 'list-daily-v1' })
+  })
+  read()
+  const { r, rail, drag, slots, selected } = read()
+  await tick()
+  const n = r.pending.length, timers = r.timers.size, state = []
+  assert.equal(slots.filter(s => s.children).length, 3)
+  assert.equal(all(rail.props.children, vType(rail.props.children, 'DayCell')).length, 126)
+  const children = rail.props.children
+  for (const x of [-14, -31, -53, -78, -99, -117, -133, -153, -109, -50, 15, 23, 38]) {
+    drag.onChanged(motion(x))
+    const grid = r.render(rail, state)
+    assert.equal(grid.props.children.props.children, children)
+    assert.equal(grid.props.children.props.offset.x, x)
+    assert.equal(grid.props.animation.value, 0)
+    assert.equal(all(grid, 'GeometryReader').length, 0)
+  }
+  assert.equal(r.pending.length, n)
+  assert.equal(r.timers.size, timers)
+  drag.onEnded(motion(38))
+  assert.deepEqual(read().selected, selected)
+  assert.equal(read().current.offset.x, 0)
+})
+
+test('录屏操作顺序：连滑三月再反向点五次箭头和今天，整条轨道只变一个偏移，交接不重叠', () => {
+  const read = monthPager('2026-12-19T00:43:00Z')
+  read()
+  const frames = ['2027年 1月', '2027年 2月', '2027年 3月', '2027年 2月', '2027年 1月',
+    '2026年 12月', '2026年 11月', '2026年 10月', '2026年 12月']
+  for (const [i, title] of frames.entries()) {
+    const start = read()
+    if (i < 3) start.drag.onChanged(motion(-40))
+    const before = read()
+    if (i < 3) start.drag.onEnded(motion(-95))
+    else button(start.v, i === 8 ? 'arrow.uturn.backward' : 'chevron.left').action()
+    const end = read()
+    assert.equal(end.title, title)
+    assert.equal(end.turn, start.turn + 1)
+    assert.equal(end.current.offset.x, 0)
+    assert.equal(end.preview.key, before.current.key)
+    assert.equal(end.preview.offset.x, i < 3 || i === 8 ? -350 : 350)
+    assert.equal(end.track.transition, undefined)
+    const from = before.slots.find(s => s.key === end.current.key)
+    assert.equal(Math.abs(from.offset.x - before.current.offset.x), 350)
+    assert.equal(from.offset.x - end.current.offset.x, before.current.offset.x - end.preview.offset.x)
+    const timer = [...end.r.timers].find(([,delay]) => delay === 230)[0]
+    end.r.timers.delete(timer)
+    timer()
+    const rest = read()
+    assert.equal(rest.current.key, end.current.key)
+    assert.equal(rest.current.offset.x, 0)
+    assert.equal(rest.track.offset.x, 0)
+    assert.equal(rest.turn, end.turn)
+    assert.deepEqual([...rest.slots].map(s => s.offset.x).sort((a,b) => a-b), [-350,0,350])
+    const other = rest.slots.find(s => s.offset.x === -350)
+    rest.r.render(all(other.children, vType(other.children, 'DayCell'))[13]).props.onTapGesture()
+    assert.deepEqual(read().selected, start.selected)
+  }
 })

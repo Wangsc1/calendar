@@ -58,6 +58,8 @@ function runtime() {
   }
   const same = (a, b) => a && a.length === b.length && a.every((x, i) => Object.is(x, b[i]))
   const api = {
+    // 默认验证兼容轨道；原生分页用例显式注入 TabView。
+    TabView: undefined,
     Widget,
     Navigation: {
       present: ({
@@ -567,6 +569,32 @@ function monthPager(time, animated = true, setup = () => {}) {
     const pager = body.props.pager
     const delta = (pager.view.year - pager.origin.year) * 12 + pager.view.month - pager.origin.month
     const edge = animated ? (delta >= 0 ? 'trailing' : 'leading') : undefined
+    if (grid.children.type === 'TabView') {
+      assert.equal(drag, undefined)
+      assert.equal(track.tabViewStyle, 'page')
+      assert.equal(track.frame.width, width)
+      assert.equal(grid.frame.alignment, 'top')
+      assert(track.frame.height > grid.frame.height)
+      const header = all(region, 'HStack')[0].props
+      assert.equal(header.onDragGesture.onChanged, undefined)
+      const tabs = track.children.map(tab => tab.props)
+      assert.equal(new Set(tabs.map(tab => tab.tag)).size, tabs.length)
+      for (const tab of tabs) {
+        assert.equal(tab.key, tab.tag)
+        assert.equal(tab.frame.alignment, 'top')
+        assert.equal(tab.children.props.frame.height, 356)
+        const rows = all(tab.children, 'HStack')
+        assert.equal(rows.length, 6)
+        for (const row of rows) assert.equal(row.props.children.length, 7)
+        assert.equal(tab.children.props.key, `${Math.floor(tab.tag/12)}-${tab.tag%12+1}`)
+      }
+      const visible = tabs.find(tab => tab.tag === track.tabIndex)
+      assert(visible)
+      const cells = all(visible.children, vType(visible.children, 'DayCell'))
+      assert.equal(cells.length,42)
+      return { v, r, pager, region, header, grid, track, tabs, visible, cells, title: month(v),
+        selected: all(v, vType(v, 'DateDetail'))[0].props.selected }
+    }
     let current, preview, slots = []
     if (track.offset) {
       slots = track.children.props.children.map(v => ({ ...v.props,
@@ -1299,4 +1327,114 @@ test('新的拖动开始后，旧起点迟到的结束事件既不翻页也不�
   assert.equal(read().current.offset.x, 80)
   b.drag.onEnded(next)
   assert.equal(read().title, '2026年 11月')
+})
+
+function nativePager(time = '2026-12-19T00:00:00Z') {
+  return monthPager(time, true, r => {
+    r.api.TabView = 'TabView'
+    r.api.useObservable = () => ({
+      get value() { assert.fail('原生日期区不订阅逐帧位移') },
+      setValue() { assert.fail('原生日期区不应写入手指位置') }
+    })
+    r.store.set('calendar.shifts.v1', { ...r.load('shifts.ts').defaultShifts(), enabled:true,
+      anchorDate:'2026-12-19', anchorIndex:0, cycleRule:'list-daily-v1' })
+  })
+}
+
+test('原生日期区只接收分页结果，连续跨年与反向复用已准备的整页，不重复播放动画', () => {
+  const read=nativePager(), first=read()
+  first.visible.onAppear()
+  for(const [step,title] of [[1,'2027年 1月'],[1,'2027年 2月'],[1,'2027年 3月'],[1,'2027年 4月'],[-1,'2027年 3月'],[-1,'2027年 2月'],[-1,'2027年 1月'],[-1,'2026年 12月']]) {
+    const before=read(), tag=before.track.tabIndex+step
+    const prepared=before.tabs.find(tab=>tab.tag===tag)
+    assert(prepared)
+    before.track.onTabIndexChanged(tag)
+    const after=read()
+    assert.equal(after.title,title)
+    assert.equal(after.track.tabIndex,tag)
+    assert.equal(after.track.animation.value,first.track.animation.value)
+    assert.equal(after.visible.children,prepared.children)
+    assert.deepEqual(after.selected,first.selected)
+    assert.equal(after.r.animations.length,0)
+    for (const cell of after.cells) assert.equal(all(after.r.render(cell),'Text').length>=3,true)
+    before.track.onTabIndexChanged(tag-step)
+    assert.equal(read().title,title)
+  }
+  const active = read()
+  active.r.render(active.cells[10]).props.onTapGesture()
+  assert.deepEqual(read().selected,active.cells[10].props.d)
+  const offscreen = active.tabs[0].children
+  active.r.render(all(offscreen,vType(offscreen,'DayCell'))[15]).props.onTapGesture()
+  assert.deepEqual(read().selected,active.cells[10].props.d)
+})
+
+test('原生分页的星期栏、箭头、回今天的单次动画及日期标记不干扰分页', async () => {
+  const read=nativePager('2026-10-10T02:00:00Z'), first=read()
+  first.visible.onAppear()
+  first.header.onDragGesture.onEnded(motion(-110))
+  assert.equal(read().title,'2026年 11月')
+  button(read().v,'chevron.right').action()
+  assert.equal(read().title,'2026年 12月')
+  assert.equal(read().track.animation.value,2)
+  for (let i=0;i<2;i++) {const p=read();p.track.onTabIndexChanged(p.track.tabIndex+1)}
+  const far=read()
+  assert.equal(far.title,'2027年 2月')
+  far.r.render(far.cells[10]).props.onTapGesture()
+  button(read().v,'arrow.uturn.backward').action()
+  const stage=read()
+  assert.equal(stage.track.tabIndex,far.track.tabIndex)
+  stage.grid.overlay.props.onAppear()
+  const trip=read()
+  assert.equal(trip.track.tabIndex,first.track.tabIndex)
+  assert.equal(trip.title,far.title)
+  assert(all(trip.r.render(trip.cells.find(c=>c.props.d.month===10&&c.props.d.day===10)),'Text').some(t=>t.props.children==='班'))
+  trip.track.onTabIndexChanged(first.track.tabIndex)
+  assert.equal(read().title,far.title)
+  trip.r.animations.shift().finish(); await tick()
+  const end=read()
+  assert.equal(end.title,first.title)
+  assert.equal(end.track.tabIndex,first.track.tabIndex)
+  assert.equal(end.visible.children,trip.visible.children)
+  assert.deepEqual(end.selected,first.selected)
+  assert.equal(end.track.animation.value,2)
+})
+
+test('原生页不接受越界、重复、后台和页面消失后的事件，首尾月各两页', () => {
+  for(const [date,side] of [['1901-01-15',-1],['2099-12-15',1]]) {
+    const read=nativePager(`${date}T00:00:00Z`), a=read(277)
+    assert.equal(a.tabs.length,2)
+    a.visible.onAppear()
+    const t=a.track.tabIndex
+    for (const id of [t,t+side,t+side*2,t-side*2,null,NaN]) a.track.onTabIndexChanged(id)
+    assert.equal(read().title,a.title)
+    a.r.pause();a.track.onTabIndexChanged(t-side);a.r.wake()
+    a.region.props.onDisappear();a.track.onTabIndexChanged(t-side);a.region.props.onAppear()
+    assert.equal(read().title,a.title)
+    a.track.onTabIndexChanged(t-side)
+    assert.equal(read(387).track.tabIndex,t-side)
+  }
+})
+
+test('原生首屏未挂载回到原轨道，保留月份、选中日、星期栏和六行网格；正常首屏不误降级', () => {
+  for (const scenario of ['normal', 'missing', 'untagged']) {
+    const read=monthPager('2026-12-19T00:00:00Z',true,r=>{r.api.TabView='TabView'})
+    const a=read()
+    if (scenario !== 'missing') a.visible.onAppear()
+    if (scenario === 'untagged') a.track.onTabIndexChanged(1)
+    a.r.render(a.cells[15]).props.onTapGesture()
+    const guard=[...a.r.timers].find(([,delay])=>delay===1500)[0]
+    guard()
+    const b=read()
+    assert.equal(b.title,a.title)
+    assert.deepEqual(b.selected,a.cells[15].props.d)
+    assert.equal(b.cells.length,42)
+    if (scenario === 'normal') assert.equal(b.track.tabViewStyle,'page')
+    else {
+      assert.equal(b.track.tabViewStyle,undefined)
+      a.track.onTabIndexChanged(a.track.tabIndex+1)
+      assert.equal(read().title,b.title)
+      b.drag.onChanged(motion(-80)); b.drag.onEnded(motion(-110))
+      assert.equal(read().title,'2027年 1月')
+    }
+  }
 })

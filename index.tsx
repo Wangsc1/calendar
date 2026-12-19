@@ -44,6 +44,46 @@ const shiftMonth = (d: CivilDate, n: number): CivilDate => {
   const index = d.year * 12 + d.month - 1 + n
   return { year: Math.floor(index / 12), month: index % 12 + 1, day: 1 }
 }
+// 只在日期网格上监听翻页序号，普通重绘、点箭头和回到今天不启动滑动动画。
+const canSlide = typeof Animation !== 'undefined' && typeof Animation.easeOut === 'function'
+  && typeof Transition !== 'undefined' && typeof Transition.pushFrom === 'function'
+
+type MonthEdge = 'leading' | 'trailing'
+function useMonthPage(initial: CivilDate) {
+  // 同一轮渲染前可能连续收到手势；始终以上一次已接受的目标月为准。
+  const [cursor] = useState({ current: { view: { ...initial, day: 1 }, edge: 'trailing' as MonthEdge, turn: 0 } })
+  const [page, setPage] = useState(cursor.current)
+  const update = (patch: Partial<typeof page>) => {
+    cursor.current = { ...cursor.current, ...patch }
+    setPage(cursor.current)
+  }
+  const move = (step: 1 | -1, swipe = false) => {
+    const next = shiftMonth(cursor.current.view, step)
+    if (next.year < MIN_YEAR || next.year > MAX_YEAR) return
+    if (!swipe || !canSlide) return update({ view: next })
+    update({ view: next, edge: step > 0 ? 'trailing' : 'leading', turn: cursor.current.turn + 1 })
+  }
+  const drag = {
+    minDistance: 20,
+    // 反向滑动时让旧页提前采用同一推出方向；不随每帧位移重绘日期格。
+    onChanged: canSlide ? ({ translation: { width, height } }: { translation: { width: number; height: number } }) => {
+      if (Math.abs(width) < 20 || Math.abs(width) < Math.abs(height) * 1.5) return
+      const edge = width < 0 ? 'trailing' : 'leading'
+      if (cursor.current.edge !== edge) update({ edge })
+    } : undefined,
+    onEnded: (details: { predictedEndTranslation: { width: number }; translation: { height: number } }) => {
+      const dx = details.predictedEndTranslation.width, dy = details.translation.height
+      if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return
+      move(dx < 0 ? 1 : -1, true)
+    },
+  }
+  const animation = useMemo(() => canSlide ? Animation.easeOut(0.24) : undefined, [])
+  const transition = useMemo(() => canSlide ? Transition.pushFrom(page.edge) : undefined, [page.edge])
+  return {
+    view: page.view, setView: (view: CivilDate) => update({ view }), move, drag, transition,
+    slide: animation ? { animation, value: page.turn } : undefined,
+  }
+}
 function DayCell({ d, month, today, selected, holidays, settings, shifts, onSelect }: {
   d: CivilDate; month: number; today: string; selected: string; holidays: HolidayResult[]; settings: Appearance; shifts: ShiftSettings; onSelect: (d: CivilDate) => void
 }) {
@@ -106,7 +146,7 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   const [today, setToday] = useState(chinaToday())
   const todayKey = dateKey(today), safeToday = clampCalendarDate(today)
   const [settings, setSettings] = useState(initialSettings)
-  const [view, setView] = useState<CivilDate>({ year: safeToday.year, month: safeToday.month, day: 1 })
+  const { view, setView, move, drag, slide, transition } = useMonthPage(safeToday)
   const [selected, setSelected] = useState<CivilDate>(safeToday)
   const [shiftState, setShiftState] = useState(initialShifts)
   const [shiftEditor] = useState(initialEditor)
@@ -162,11 +202,6 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   const days = useMemo(() => monthGrid(view, settings.weekStart), [view.year, view.month, settings.weekStart])
   const viewYears = useMemo(() => Array.from(new Set(days.filter(inCalendarRange).map(d => d.year))), [days])
   const { holidays, refreshHolidays, clearHolidays } = useHomeHolidays(viewYears, settings.weekStart)
-  const move = (n: number) => {
-    const next = shiftMonth(view, n)
-    if (next.year < MIN_YEAR || next.year > MAX_YEAR) return
-    setView(next)
-  }
   const jumpToday = () => {
     const now = chinaToday(), current = clampCalendarDate(now)
     if (dateKey(now) !== todayKey) setToday(now)
@@ -227,26 +262,20 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
               </Button>
             </HStack>
 
-            <VStack spacing={6} contentShape="rect" onDragGesture={{
-              minDistance: 20,
-              onEnded: details => {
-                // 水平滑动明显大于竖直滑动才翻页，避免和页面上下滚动冲突。
-                const dx = details.predictedEndTranslation.width, dy = details.translation.height
-                if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return
-                move(dx < 0 ? 1 : -1)
-              }
-            }}>
+            <VStack spacing={6} contentShape="rect" onDragGesture={drag}>
               <HStack spacing={0}>
                 {weekOrder(settings.weekStart).map(day => <Text font={13} fontWeight="medium" frame={{ maxWidth: 'infinity' }}
                   foregroundStyle={isWeekend(day) ? 'tertiaryLabel' : 'secondaryLabel'}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
               </HStack>
               <Rectangle fill="separator" frame={{ maxWidth: 'infinity', height: 0.5 }} opacity={0.55} />
-              <VStack spacing={4}>
-                {rows.map(row => <HStack spacing={0} frame={{ maxWidth: 'infinity' }}>
-                  {row.map(d => <DayCell d={d} month={view.month} today={todayKey} selected={selectedKey}
-                    holidays={holidays} settings={settings} shifts={shiftState.config} onSelect={setSelected} />)}
-                </HStack>)}
-              </VStack>
+              <ZStack clipped animation={slide}>
+                <VStack key={`${view.year}-${view.month}`} spacing={4} transition={transition}>
+                  {rows.map(row => <HStack spacing={0} frame={{ maxWidth: 'infinity' }}>
+                    {row.map(d => <DayCell d={d} month={view.month} today={todayKey} selected={selectedKey}
+                      holidays={holidays} settings={settings} shifts={shiftState.config} onSelect={setSelected} />)}
+                  </HStack>)}
+                </VStack>
+              </ZStack>
             </VStack>
           </VStack>
         </Card>

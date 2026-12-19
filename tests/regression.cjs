@@ -516,3 +516,85 @@ test('原生与旧宿主排序：锁定编辑项、允许移动，退出后选�
     assert.equal(r.store.get('calendar.shifts.v1').shifts[0].color, swatches[0].props.color)
   }
 })
+
+// 只检查桥接给 Scripting 的动画参数和视图边界，不模拟 iOS 插值。
+function monthPager(time, animated = true) {
+  const r = runtime()
+  if (animated) {
+    r.env.Animation = { easeOut: seconds => ({ seconds }) }
+    r.env.Transition = { pushFrom: edge => ({ edge }) }
+  }
+  r.setTime(time)
+  r.load('index.tsx')
+  function read() {
+    const v = r.home()
+    const drag = all(v, 'VStack').find(n => n.props.onDragGesture).props.onDragGesture
+    const grid = all(v, 'ZStack').find(n => n.props.clipped).props
+    const page = grid.children.props
+    const cells = all(grid.children, vType(v, 'DayCell'))
+    assert.equal(cells.length, 42)
+    assert.equal(all(grid.children, 'Text').length, 0) // 星期标题不在动画层
+    const { selected } = all(v, vType(v, 'DateDetail'))[0].props
+    const { year, month: m } = cells[14].props.d
+    assert.equal(month(v), `${year}年 ${m}月`)
+    assert.equal(page.key, `${year}-${m}`)
+    return { v, drag, cells, selected, title: month(v), turn: grid.animation?.value,
+      seconds: grid.animation?.animation.seconds, edge: page.transition?.edge }
+  }
+  return read
+}
+const motion = (width, height = 0) => ({ translation: { width, height }, predictedEndTranslation: { width } })
+
+test('首页滑动按方向推入整月，跨年、连续及反向手势不丢月，点选和按钮不重播', () => {
+  const read = monthPager('2026-12-19T00:00:00Z')
+  const start = read()
+  assert.equal(start.turn, 0)
+  assert.equal(start.seconds, 0.24)
+  start.drag.onEnded(motion(-110))
+  const next = read()
+  assert.equal(next.title, '2027年 1月')
+  assert.equal(next.edge, 'trailing')
+  assert.equal(next.turn, 1)
+  assert.deepEqual(next.selected, start.selected)
+  next.drag.onChanged(motion(30))
+  const prepared = read()
+  assert.equal(prepared.edge, 'leading')
+  assert.equal(prepared.turn, 1)
+  assert.equal(prepared.title, next.title)
+  prepared.drag.onEnded(motion(120))
+  const back = read()
+  assert.equal(back.title, start.title)
+  assert.equal(back.edge, 'leading')
+  assert.equal(back.turn, 2)
+  back.drag.onEnded(motion(-130))
+  back.drag.onEnded(motion(-130))
+  const feb = read()
+  assert.equal(feb.title, '2027年 2月')
+  assert.equal(feb.turn, 4)
+  const cell = feb.cells[14].props
+  cell.onSelect(cell.d)
+  assert.deepEqual(read().selected, cell.d)
+  button(read().v, 'chevron.left').action()
+  assert.equal(read().title, '2027年 1月')
+  button(read().v, 'arrow.uturn.backward').action()
+  assert.equal(read().title, start.title)
+  assert.equal(read().turn, 4)
+})
+
+test('短滑、纵向滚动和年份边界不翻页；缺少动画接口时仍可滑动', () => {
+  for (const [time, dx] of [['1901-01-15T00:00:00Z', 100], ['2099-12-15T00:00:00Z', -100]]) {
+    const read = monthPager(time)
+    const first = read()
+    for (const d of [motion(-dx, 120), motion(-Math.sign(dx) * 49), motion(dx)]) {
+      first.drag.onChanged(d)
+      first.drag.onEnded(d)
+      assert.equal(read().title, first.title)
+      assert.equal(read().turn, 0)
+    }
+  }
+  const read = monthPager('2026-12-19T00:00:00Z', false)
+  read().drag.onEnded(motion(100))
+  assert.equal(read().title, '2026年 11月')
+  assert.equal(read().edge, undefined)
+  assert.equal(read().turn, undefined)
+})

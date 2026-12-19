@@ -525,7 +525,7 @@ function monthPager(time, animated = true, setup = () => {}) {
   setup(r)
   if (animated) {
     r.env.Animation = { easeOut: seconds => ({ seconds }) }
-    r.env.Transition = { pushFrom: () => assert.fail('日期轨道不能叠加推入过渡'), identity: () => ({ identity: true }), opacity: () => ({ fade: true }) }
+    r.env.Transition = { pushFrom: () => assert.fail('日期轨道不能叠加推入过渡'), identity: () => ({ identity: true }), opacity: () => assert.fail('详情不应交叉淡化') }
   }
   r.setTime(time)
   r.load('index.tsx')
@@ -569,7 +569,9 @@ function monthPager(time, animated = true, setup = () => {}) {
     assert.equal(rows.length, 6)
     for (const row of rows) assert.equal(row.props.children.length, 7)
     const cells = all(current.children, vType(current.children, 'DayCell'))
-    const detail = all(v, 'ZStack').find(n => all(n, vType(v, 'DateDetail')).length).props
+    const details = all(v, vType(v, 'DateDetail'))
+    assert.equal(details.length, 1)
+    assert.equal(all(v, 'ZStack').filter(n => all(n, vType(v, 'DateDetail')).length).length, 0)
     assert.equal(cells.length, 42)
     assert.equal(all(grid.children, 'Text').length, 0) // 星期标题不在动画层
     const { selected } = all(v, vType(v, 'DateDetail'))[0].props
@@ -577,8 +579,17 @@ function monthPager(time, animated = true, setup = () => {}) {
     assert.equal(month(v), `${year}年 ${m}月`)
     assert.equal(page.key, `${year}-${m}`)
     return { v, drag, cells, selected, weekdays, current, preview, track, region, slots, rail, title: month(v), turn: grid.animation?.value,
-      fade: detail.animation?.value, detailTransition: detail.children.props.transition, r,
+      detail: details[0], pager, r,
       seconds: grid.animation?.animation.seconds, edge }
+  }
+  read.finishReturn = () => {
+    const stage = read()
+    assert(stage.pager.preview, '跨月回今天应先准备好屏外目标')
+    const fire = stage.pager.commitPreview
+    assert.equal(r.timers.get(fire), 16)
+    r.timers.delete(fire)
+    fire()
+    return stage
   }
   return read
 }
@@ -617,6 +628,7 @@ test('首页滑动按方向推入整月，跨年、连续及反向手势不丢�
   assert.equal(read().turn, 5)
   assert.equal(read().edge, 'leading')
   button(read().v, 'arrow.uturn.backward').action()
+  read.finishReturn()
   assert.equal(read().title, start.title)
   assert.equal(read().turn, 6)
   assert.equal(read().edge, 'leading')
@@ -640,7 +652,7 @@ test('短滑、纵向滚动和年份边界不翻页；缺少动画接口时仍�
   assert.equal(read().turn, undefined)
 })
 
-test('箭头与滑动共用动画，跨月回今天只翻一次，同月回今天淡化详情', () => {
+test('箭头与滑动共用动画，跨月回今天只翻一次，同月回今天不叠加详情', () => {
   const read = monthPager('2026-12-19T00:00:00Z')
   const first = read()
   const click = (v, name) => button(v, name).action()
@@ -656,28 +668,31 @@ test('箭头与滑动共用动画，跨月回今天只翻一次，同月回今�
   assert.equal(past.turn, 4)
   assert.equal(past.title, '2026年 10月')
   click(past.v, 'arrow.uturn.backward')
+  read.finishReturn()
   const now = read()
   assert.equal(now.title, first.title)
   assert.equal(now.edge, 'trailing')
   assert.equal(now.turn, 5)
-  assert.equal(now.fade, 0)
+  assert.equal(now.pager.preview, null)
   const other = now.cells[10].props
   other.onSelect(other.d)
   assert.equal(read().turn, 5)
-  assert.equal(read().fade, 0)
+  assert.equal(read().pager.preview, null)
   click(read().v, 'arrow.uturn.backward')
   const restored = read()
   assert.equal(restored.title, first.title)
   assert.deepEqual(restored.selected, first.selected)
-  assert.equal(restored.fade, 1)
-  assert.equal(restored.detailTransition.fade, true)
+  assert.equal(restored.detail.type, first.detail.type)
+  assert.equal(restored.detail.props.transition, undefined)
+  assert.equal(restored.detail.props.key, undefined)
   assert.equal(restored.turn, 6)
   click(restored.v, 'chevron.right')
   all(read().v, 'VStack').find(n => n.props.onTapGesture).props.onTapGesture()
+  read.finishReturn()
   assert.equal(read().edge, 'leading')
   assert.equal(read().title, first.title)
   assert.equal(read().turn, 8)
-  assert.equal(read().fade, 1)
+  assert.equal(read().pager.preview, null)
 })
 
 test('整页共享一次测宽，窄屏、普通屏和边界日期仍固定六行，点击与角标位置不变', () => {
@@ -717,6 +732,7 @@ test('邻月预热可取消且不额外发请求，跨年边界不计算越界�
     read()
     assert(!r.timers.has(previous))
     button(read().v, 'arrow.uturn.backward').action()
+    read.finishReturn()
     read()
     await tick()
     const requests = r.pending.length, entries = r.store.size
@@ -762,11 +778,12 @@ test('截图回归：开启倒班，2026 年 12 月连续翻至 2027 年 4 月�
   apr.r.render(apr.cells[3]).props.onTapGesture()
   assert.equal(read().selected.month, 4)
   button(read().v, 'arrow.uturn.backward').action()
+  read.finishReturn()
   assert.equal(read().title, start.title)
   assert.deepEqual(read().selected, start.selected)
 })
 
-test('切月撤回、快速反向、远距回今天和同月淡化不依赖横向滚动位置', () => {
+test('切月撤回、快速反向、远距回今天和同月消除选择不依赖横向滚动位置', () => {
   const read = monthPager('2026-06-15T00:00:00Z')
   const first = read()
   first.drag.onEnded(motion(-20))
@@ -779,6 +796,7 @@ test('切月撤回、快速反向、远距回今天和同月淡化不依赖横�
   const far = read()
   assert.equal(far.title, '2028年 2月')
   button(far.v, 'arrow.uturn.backward').action()
+  read.finishReturn()
   const now = read()
   assert.equal(now.turn, far.turn + 1)
   assert.equal(now.title, first.title)
@@ -786,7 +804,7 @@ test('切月撤回、快速反向、远距回今天和同月淡化不依赖横�
   now.r.render(now.cells[13]).props.onTapGesture()
   assert.equal(read().cells[13].props.selected, '2026-06-14')
   button(read().v, 'arrow.uturn.backward').action()
-  assert.equal(read().fade, 1)
+  assert.equal(read().pager.preview, null)
   assert.equal(read(315).cells[7].props.g.width, 45)
 })
 
@@ -955,6 +973,7 @@ test('录屏操作顺序：连滑三月再反向点五次箭头和今天，整�
     const before = read()
     if (i < 3) start.drag.onEnded(motion(-95))
     else button(start.v, i === 8 ? 'arrow.uturn.backward' : 'chevron.left').action()
+    if (i === 8) read.finishReturn()
     const end = read()
     assert.equal(end.title, title)
     assert.equal(end.turn, start.turn + 1)
@@ -977,5 +996,60 @@ test('录屏操作顺序：连滑三月再反向点五次箭头和今天，整�
     const other = rest.slots.find(s => s.offset.x === -350)
     rest.r.render(all(other.children, vType(other.children, 'DayCell'))[13]).props.onTapGesture()
     assert.deepEqual(read().selected, start.selected)
+  }
+})
+
+test('从过去年份或未来月份返回，预备页与滑动帧使用同一份日期内容，离场页选中态不变', () => {
+  for (const step of [-15, -2, -1, 1, 4, 17]) {
+    const read = monthPager('2026-12-19T00:00:00Z')
+    const start = read()
+    for (let i = 0; i < Math.abs(step); i++) button(start.v, step > 0 ? 'chevron.right' : 'chevron.left').action()
+    const distant = read()
+    distant.cells[14].props.onSelect(distant.cells[14].props.d)
+    const before = read()
+    button(before.v, 'arrow.uturn.backward').action()
+    const stage = read.finishReturn()
+    const incoming = stage.slots.find(s => s.position === stage.pager.preview.index)
+    assert.equal(stage.turn, before.turn)
+    assert.equal(stage.title, before.title)
+    assert.deepEqual(stage.selected, before.selected)
+    assert.equal(stage.current.offset.x, 0)
+    assert.equal(incoming.offset.x, -Math.sign(step) * 350)
+    assert.equal(incoming.children.props.key, '2026-12')
+    assert.equal(incoming.children.props.background.light, '#ffffff')
+    assert.equal(incoming.children.props.background.dark, '#1c1c1e')
+    const end = read()
+    assert.equal(end.current.children, incoming.children)
+    assert.equal(end.preview.children, stage.current.children)
+    assert.equal(end.turn, before.turn + 1)
+    assert.equal(end.title, start.title)
+    assert.deepEqual(end.selected, start.selected)
+    assert.equal(end.pager.preview, null)
+  }
+})
+
+test('返回准备期间重复点击只移动一次，新的箭头、拖动、选日能取消旧回调', () => {
+  for (const action of ['repeat','arrow','drag','select']) {
+    const read = monthPager('2026-12-19T00:00:00Z')
+    const first = read()
+    button(first.v, 'chevron.right').action()
+    button(first.v, 'chevron.right').action()
+    const far = read()
+    button(far.v, 'arrow.uturn.backward').action()
+    const stage = read()
+    const commit = stage.pager.commitPreview
+    if (action === 'repeat') {
+      button(far.v, 'arrow.uturn.backward').action()
+      assert.equal(read().pager.commitPreview, commit)
+      read.finishReturn()
+    }
+    if (action === 'arrow') button(stage.v, 'chevron.right').action()
+    if (action === 'drag') stage.drag.onChanged(motion(37))
+    if (action === 'select') stage.cells[15].props.onSelect(stage.cells[15].props.d)
+    const stable = read()
+    assert(!stable.r.timers.has(commit))
+    commit()
+    assert.equal(read().turn, stable.turn)
+    assert.equal(read().title, action === 'repeat' ? first.title : action === 'arrow' ? '2027年 3月' : far.title)
   }
 })

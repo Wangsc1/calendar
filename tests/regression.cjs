@@ -21,7 +21,8 @@ const built = new Map()
 
 function runtime() {
   let now = Date.parse('2026-12-14T10:36:29Z'),
-    hooks, idx, nav, widget, active
+    hooks, idx, nav, widget
+  const listeners = new Set()
   const store = new Map(),
     pending = [],
     timers = new Map(),
@@ -121,10 +122,10 @@ function runtime() {
     AppEvents: {
       scenePhase: {
         addListener: cb => {
-          active = cb
+          listeners.add(cb)
         },
-        removeListener: () => {
-          active = null
+        removeListener: cb => {
+          listeners.delete(cb)
         }
       }
     },
@@ -206,7 +207,8 @@ function runtime() {
     render,
     home: () => render(nav, state),
     widget: () => widget,
-    wake: () => active('active'),
+    wake: () => listeners.forEach(cb => cb('active')),
+    pause: () => listeners.forEach(cb => cb('inactive')),
     setTime: t => {
       now = Date.parse(t)
     },
@@ -527,26 +529,34 @@ function monthPager(time, animated = true, setup = () => {}) {
   }
   r.setTime(time)
   r.load('index.tsx')
+  const bodyState = []
   function read(width = 350) {
     const v = r.home()
-    const region = all(v, 'VStack').find(n => n.props.onDragGesture)
+    const body = all(v, vType(v, 'MonthBody'))[0]
+    const region = r.render(body, bodyState)
     assert(region, '星期栏和日期区应共同挂载在同一手势容器下')
     const drag = region.props.onDragGesture
     const weekdays = all(region, 'Text').map(n => n.props.children)
     assert.equal(new Set(weekdays).size, 7)
     assert.equal(all(region, 'GeometryReader').length, 1)
     assert.equal(all(region, 'VStack').filter(n => n.props.frame?.height === 356).length, 1)
-    const readers = all(v, 'GeometryReader')
+    const readers = all(region, 'GeometryReader')
     assert.equal(readers.length, 1)
     const grid = readers[0].props.children({ size: { width, height: 356 } }).props
     assert.equal(grid.clipped, true)
     assert.equal(grid.frame.height, 356)
     assert.equal(all(grid.children, 'ScrollView').length, 0)
-    const page = grid.children.props
-    const rows = all(grid.children, 'HStack')
+    const track = grid.children.props
+    const slots = track.children.map(v => v.props)
+    assert.equal(slots.length, 2)
+    assert.equal(slots.filter(slot => !slot.disabled).length, 1)
+    const current = slots.find(slot => !slot.disabled)
+    const preview = slots.find(slot => slot.disabled)
+    const page = current.children.props
+    const rows = all(current.children, 'HStack')
     assert.equal(rows.length, 6)
     for (const row of rows) assert.equal(row.props.children.length, 7)
-    const cells = all(grid.children, vType(grid.children, 'DayCell'))
+    const cells = all(current.children, vType(current.children, 'DayCell'))
     const detail = all(v, 'ZStack').find(n => all(n, vType(v, 'DateDetail')).length).props
     assert.equal(cells.length, 42)
     assert.equal(all(grid.children, 'Text').length, 0) // 星期标题不在动画层
@@ -554,9 +564,9 @@ function monthPager(time, animated = true, setup = () => {}) {
     const { year, month: m } = cells[14].props.d
     assert.equal(month(v), `${year}年 ${m}月`)
     assert.equal(page.key, `${year}-${m}`)
-    return { v, drag, cells, selected, weekdays, title: month(v), turn: grid.animation?.value,
+    return { v, drag, cells, selected, weekdays, current, preview, track, region, title: month(v), turn: grid.animation?.value,
       fade: detail.animation?.value, detailTransition: detail.children.props.transition, r,
-      seconds: grid.animation?.animation.seconds, edge: page.transition?.edge }
+      seconds: grid.animation?.animation.seconds, edge: track.transition?.edge }
   }
   return read
 }
@@ -573,7 +583,7 @@ test('首页滑动按方向推入整月，跨年、连续及反向手势不丢�
   assert.equal(next.edge, 'trailing')
   assert.equal(next.turn, 1)
   assert.deepEqual(next.selected, start.selected)
-  assert.equal(next.drag.onChanged, undefined)
+  assert.equal(typeof next.drag.onChanged, 'function')
   const prepared = read()
   assert.equal(prepared.turn, 1)
   assert.equal(prepared.title, next.title)
@@ -802,4 +812,95 @@ test('跨年邻月格假日更新、切月、选择及清理后的休班标记�
   assert.equal(mark(), false)
   read().drag.onEnded(motion(100))
   assert.equal(mark(), false)
+})
+
+test('跟手位移等于拖动距离，跨年交接只移动剩余距离，真实月份和选中日不提前改变', () => {
+  const read = monthPager('2026-12-19T00:43:00Z')
+  read() // 首次读取本地休班
+  const first = read()
+  const drag = first.drag
+  assert.equal(first.current.offset.x, 0)
+  for (const x of [-14, -38, -90, -165, -220]) {
+    drag.onChanged(motion(x))
+    const hit = read()
+    assert.equal(hit.title, first.title)
+    assert.equal(hit.turn, 0)
+    assert.equal(hit.current.children, first.current.children)
+    assert.equal(hit.current.offset.x, x)
+    assert.equal(hit.preview.offset.x, x + 350)
+    assert.equal(hit.preview.children.props.key, '2027-1')
+    assert.equal(all(hit.preview.children, vType(hit.preview.children, 'DayCell')).length, 42)
+    assert.deepEqual(hit.selected, first.selected)
+  }
+  const before = read()
+  drag.onEnded(motion(-220))
+  const after = read()
+  assert.equal(after.turn, 1)
+  assert.equal(after.track.key, first.track.key)
+  assert.equal(after.current.key, before.preview.key)
+  assert.equal(after.preview.key, before.current.key)
+  assert.equal(after.current.children, before.preview.children)
+  assert.equal(after.current.offset.x, 0)
+  assert.equal(after.preview.offset.x, -350)
+  assert.equal(before.current.offset.x - after.preview.offset.x, 130)
+  assert.equal(after.title, '2027年 1月')
+  assert(after.seconds < first.seconds && after.seconds >= 0.10)
+  after.drag.onChanged(motion(40))
+  assert.equal(read().preview.offset.x, -310)
+  after.drag.onEnded(motion(40))
+  assert.equal(read().current.offset.x, 0)
+  assert.equal(read().seconds, 0.15)
+  assert.equal(read().title, after.title)
+})
+
+test('拖动中途反向和回拉都不留空隙，来回拖动复用日期格，甩动仅提交一个月', () => {
+  const read = monthPager('2026-06-15T00:00:00Z')
+  read()
+  const { drag } = read()
+  drag.onChanged(motion(-75))
+  const next = read().preview.children
+  drag.onChanged(motion(80))
+  assert.equal(read().preview.children.props.key, '2026-5')
+  assert.equal(read().preview.offset.x, -270)
+  drag.onChanged(motion(-80))
+  assert.equal(read().preview.children, next)
+  drag.onEnded({ translation: {width: -80, height: 1}, predictedEndTranslation: {width: 85} })
+  assert.equal(read().title, '2026年 6月')
+  assert.equal(read().current.offset.x, 0)
+  drag.onChanged(motion(600))
+  assert.equal(read().current.offset.x, 350)
+  assert.equal(read().preview.offset.x, 0)
+  drag.onChanged(motion(30))
+  drag.onEnded({ translation: {width: 30, height: 1}, predictedEndTranslation: {width: 140} })
+  assert.equal(read().title, '2026年 5月')
+  assert.equal(read().current.offset.x, 0)
+  button(read().v, 'chevron.right').action()
+  assert.equal(read().title, '2026年 6月')
+  assert.equal(read().seconds, 0.2)
+})
+
+test('纵向滑动、年份边界、离开、后台与旧宿主均不留下半页', () => {
+  for (const [time, dx] of [['1901-01-15', 120], ['2099-12-15', -120]]) {
+    const read = monthPager(time + 'T00:00:00Z')
+    const first = read()
+    first.drag.onChanged(motion(dx))
+    assert.equal(read().current.offset.x, 0)
+    assert.equal(read().preview.children, null)
+    first.drag.onChanged(motion(-dx, 160))
+    assert.equal(read().current.offset.x, 0)
+    first.drag.onChanged(motion(-dx))
+    assert.equal(read().current.offset.x, -dx)
+    first.r.pause()
+    assert.equal(read().current.offset.x, 0)
+    first.r.wake()
+    first.drag.onChanged(motion(-dx))
+    first.region.props.onDisappear()
+    assert.equal(read().current.offset.x, 0)
+    assert.equal(read().title, first.title)
+  }
+  const legacy = monthPager('2026-06-15T00:00:00Z', false)
+  legacy().drag.onChanged(motion(-120))
+  assert.equal(legacy().current.offset.x, 0)
+  legacy().drag.onEnded(motion(-120))
+  assert.equal(legacy().title, '2026年 7月')
 })

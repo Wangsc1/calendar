@@ -2,7 +2,7 @@
   "name": "calendar",
   "icon": "calendar",
   "color": "#e74748",
-  "version": "1.8.40",
+  "version": "1.8.41",
   "description": "Chinese lunar and rotating shift calendar with solar terms, holiday updates, home screen widgets and light/dark themes",
   "localizedNames": {
     "zh": "日历"

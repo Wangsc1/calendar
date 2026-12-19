@@ -553,7 +553,8 @@ function monthPager(time, animated = true, setup = () => {}) {
     const body = all(v, vType(v, 'MonthBody'))[0]
     const region = r.render(body, bodyState)
     assert(region, '星期栏和日期区应共同挂载在同一手势容器下')
-    const drag = region.props.onDragGesture
+    const drag = region.props.simultaneousGesture?.bound ?? region.props.onDragGesture
+    assert(drag && typeof drag.onEnded === 'function')
     const weekdays = all(region, 'Text').map(n => n.props.children)
     assert.equal(new Set(weekdays).size, 7)
     assert.equal(all(region, 'GeometryReader').length, 1)
@@ -1611,5 +1612,89 @@ test('从远月返回再反向：预装邻月节点复用，连续点击与滑�
     adjacent.drag.onEnded(motion(-dir*100));arrow(adjacent.v,-dir);arrow(adjacent.v,-dir)
     assert.equal(read().turn,adjacent.turn+3)
     assert.equal(read().title,first.title)
+  }
+})
+
+// 模拟官方 DragGesture(...).onEnded() 的注册接口；只验证回调，不模拟 iOS 手势竞争。
+function swipeHost(simultaneous) {
+  const read=monthPager('2026-12-19T10:00:00Z',true,r=>{
+    if(simultaneous) r.api.DragGesture=options=>({
+      bound:{...options},
+      onChanged(){assert.fail('不能恢复逐帧手势回调')},
+      onEnded(cb){assert.equal(this.bound.onEnded,undefined);this.bound.onEnded=cb;return this},
+    })
+  })
+  const region=read().region.props
+  assert.equal(!!region.simultaneousGesture,simultaneous)
+  assert.equal(!!region.onDragGesture,!simultaneous)
+  return read
+}
+const swipeSample=(x,y,px,py,time,start=230)=>({
+  time,startLocation:{x:start,y:125},location:{x:start+x,y:125+y},
+  translation:{width:x,height:y},predictedEndTranslation:{width:px,height:py},
+})
+
+test('120ms 连续横滑：长滑末端减速、轻微偏斜、短甩、反向和假日回填均不丢页',async()=>{
+  for(const parallel of [true,false]) {
+    const read=swipeHost(parallel), first=read(), {r}=first
+    await tick()
+    const samples=[[-108,10,-42,6],[-108,6,-114,90],[-22,4,-140,23],[-53,8,-53,8],[-95,6,-123,15],[-115,7,-115,6]]
+    const steps=[1,1,1,1,1,1,-1,1,-1,-1,-1,-1,-1,-1]
+    let delta=0
+    for(const [i,step] of steps.entries()) {
+      r.setTime(new Date(Date.parse('2026-12-19T10:00:00Z')+i*120).toISOString())
+      const [x,y,px,py]=samples[i%samples.length]
+      first.drag.onEnded(swipeSample(x*step,y,px*step,py,1000+i*120))
+      if(i===2) {r.finish('元旦');await tick()}
+      delta+=step
+      const expected=new Date(Date.UTC(2026,11+delta,1)),v=read()
+      assert.equal(v.drag,first.drag)
+      assert.equal(v.title,`${expected.getUTCFullYear()}年 ${expected.getUTCMonth()+1}月`)
+      assert.equal(v.turn,i+1)
+      assert.equal(v.seconds,.2)
+      assert.equal(v.current.offset.x,0)
+      assert.equal(v.pager.preview,null)
+      assert.deepEqual(v.selected,first.selected)
+    }
+    assert.equal(read().title,first.title)
+  }
+})
+
+test('连续松手的时间戳重复、回退或被异常值污染后仍能响应，同一回调重投只算一次',()=>{
+  for(const parallel of [true,false]) {
+    const read=swipeHost(parallel),first=read(),{r}=first
+    const times=[1000,1000,1000,999999999,100,100,99,0,0]
+    for(const [i,t] of times.entries()) {
+      r.setTime(new Date(Date.parse('2026-12-19T10:00:00Z')+i*90).toISOString())
+      const event=swipeSample(-110,5,-170,10,t)
+      first.drag.onEnded(event);first.drag.onEnded(event)
+      if(t>0) first.drag.onEnded({...event})
+      assert.equal(read().turn,i+1)
+    }
+    first.drag.onEnded(swipeSample(120,4,125,6,1111,40))
+    first.drag.onEnded(swipeSample(120,4,125,6,1111,44))
+    assert.equal(read().turn,times.length+2)
+    r.pause();r.wake()
+    first.drag.onEnded(swipeSample(120,4,125,6,1210))
+    const resumed=read()
+    assert.equal(resumed.turn,times.length+2)
+    assert.notEqual(resumed.drag,first.drag)
+    resumed.drag.onEnded(swipeSample(-108,4,-148,6,1))
+    assert.equal(read().turn,times.length+3)
+  }
+})
+
+test('纵滚、反向回拉和短距离误触不翻页，也不能阻塞下一次有效滑动',()=>{
+  for(const parallel of [true,false]) {
+    const read=swipeHost(parallel), first=read()
+    for(const [x,y,px,py] of [[-56,100,-152,163],[12,0,240,2],[38,3,44,2],[21,1,60,1],[110,7,-90,3],[-32,3,-250,220]]) {
+      first.drag.onEnded(swipeSample(x,y,px,py,999999))
+    }
+    assert.equal(read().turn,0)
+    first.drag.onEnded(swipeSample(-91,10,-15,2,100))
+    assert.equal(read().turn,1)
+    const grid=read(),cell=grid.cells[15]
+    grid.r.render(cell).props.onTapGesture()
+    assert.deepEqual(read().selected,cell.props.d)
   }
 })

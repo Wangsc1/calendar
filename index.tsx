@@ -1,4 +1,4 @@
-import { Button, Capsule, Circle, GeometryReader, HStack, Image, Navigation, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useMemo, useState } from 'scripting'
+import { Button, Capsule, Circle, DragGesture, GeometryReader, HStack, Image, Navigation, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useMemo, useState } from 'scripting'
 import type { VirtualNode } from 'scripting'
 import { Appearance, CivilDate, WEEKDAY_NAMES, addDays, chinaToday, clampCalendarDate, dateKey, dayInfo, inCalendarRange, isWeekend, monthGrid, readAppearance, weekOrder } from './calendar'
 import { HolidayResult, holidayOn, holidayYears } from './holidays'
@@ -190,18 +190,27 @@ function DayCell({ g, d, month, today, selected, holidays, settings, shifts, onS
 }
 type SwipeEnd = {
   time?: number
+  startLocation?: { x: number; y: number }
   translation: { width: number; height: number }
-  predictedEndTranslation: { width: number; height?: number }
+  predictedEndTranslation?: { width: number; height?: number }
 }
-const MIN_SWIPE = 24
+const MIN_SWIPE = 18
+const PAGE_SWIPE = 50
+const REPLAY_WINDOW_MS = 32
 function swipeDirection({ translation, predictedEndTranslation }: SwipeEnd): -1 | 0 | 1 {
-  const x = translation.width, dx = predictedEndTranslation.width
-  // 允许短而明确的横向甩动，忽略轻触、斜向滚动和松手前已反向的手势。
-  if (!Number.isFinite(x) || !Number.isFinite(dx) || x * dx <= 0 ||
-      Math.abs(x) < MIN_SWIPE || Math.abs(dx) < 50 ||
-      Math.abs(x) < Math.abs(translation.height) * 1.5 ||
-      Math.abs(dx) < Math.abs(predictedEndTranslation.height ?? translation.height) * 1.5) return 0
-  return dx < 0 ? 1 : -1
+  const x = translation.width, distance = Math.abs(x), vertical = Math.abs(translation.height)
+  if (!Number.isFinite(distance) || !Number.isFinite(vertical) ||
+      distance < MIN_SWIPE || distance < vertical * 1.5) return 0
+  const dx = predictedEndTranslation?.width ?? x
+  const dy = Math.abs(predictedEndTranslation?.height ?? translation.height)
+  // 以实际横移定方向。明显回拉、转成纵滚仍取消；长滑不因松手时减速或轻微偏斜失效。
+  if (x * dx < 0 || dy > Math.max(distance, Math.abs(dx))) return 0
+  if (distance < PAGE_SWIPE) {
+    // 短划只有在预测位移显示明确横向甩动时才触发；越短，要求的惯性越大。
+    const threshold = distance < 24 ? 90 : PAGE_SWIPE
+    if (!Number.isFinite(dx) || !Number.isFinite(dy) || Math.abs(dx) < Math.max(threshold, dy * 1.5)) return 0
+  }
+  return x < 0 ? 1 : -1
 }
 type Pager = ReturnType<typeof useMonthPage>
 
@@ -231,7 +240,7 @@ function MonthBody({ pager, days, today, selected, holidays, settings, shifts }:
 }) {
   const { view, move, slide, index, select } = pager
   // 隐藏/后台时作废已绑定的松手回调，回来再绑定新一代，不需要跟踪手指位置。
-  const [gate] = useState({ active: true, visible: true, generation: 0, lastTime: -Infinity })
+  const [gate] = useState({ active: true, visible: true, generation: 0 })
   const [generation, rebind] = useState(0)
   const interrupt = () => {
     gate.generation++
@@ -250,19 +259,35 @@ function MonthBody({ pager, days, today, selected, holidays, settings, shifts }:
     return () => { gate.visible = false; events?.removeListener?.(onPhase) }
   }, [])
   const instant = useMemo(() => canSlide && typeof Transition.identity === 'function' ? Transition.identity() : undefined, [])
-  const drag = {
-    minDistance: MIN_SWIPE,
-    onEnded: (event: SwipeEnd) => {
+  // 同一可见周期保持同一个识别器，翻月/假日回填不重绑。move 通过稳定 cursor 读取最新月份。
+  const swipe = useMemo(() => {
+    let last: SwipeEnd | undefined
+    let receivedAt = 0
+    const onEnded = (event: SwipeEnd) => {
       if (!gate.active || !gate.visible || generation !== gate.generation) return
-      const { time } = event
-      if (typeof time === 'number' && Number.isFinite(time)) {
-        if (time <= gate.lastTime) return
-        gate.lastTime = time
-      }
       const step = swipeDirection(event)
-      if (step) move(step)
-    },
-  }
+      if (!step) return
+      // 时间戳不是手势序号。只在短暂的回调重投窗口内查重，不用全局递增时间拦截后续操作。
+      const now = Date.now()
+      if (last && now >= receivedAt && now - receivedAt < REPLAY_WINDOW_MS) {
+        const sameStart = event.startLocation?.x === last.startLocation?.x && event.startLocation?.y === last.startLocation?.y
+        const sameMove = event.translation.width === last.translation.width && event.translation.height === last.translation.height
+        if (event === last) return
+        if (event.time != null && event.time > 0 && last.time != null && sameStart) {
+          const delay = last.time - event.time
+          if ((delay === 0 && sameMove) || (delay > 0 && delay < REPLAY_WINDOW_MS)) return
+        }
+      }
+      last = event
+      receivedAt = now
+      move(step)
+    }
+    // 与外层纵向 ScrollView 并行识别，只提交松手事件；旧宿主保留直接手势。
+    if (typeof DragGesture === 'function') {
+      return { simultaneousGesture: DragGesture({ minDistance: MIN_SWIPE }).onEnded(onEnded) }
+    }
+    return { onDragGesture: { minDistance: MIN_SWIPE, onEnded } }
+  }, [generation])
   type Page = { node: VirtualNode; dates: CivilDate[]; signature: string }
   const cache = useMemo(() => new Map<string, Page>(), [today, settings, shifts])
   const grid = (width: number) => {
@@ -328,7 +353,7 @@ function MonthBody({ pager, days, today, selected, holidays, settings, shifts }:
       <ZStack frame={frame}>{slots}</ZStack>
     </MonthRail>
   }
-  return <VStack spacing={6} contentShape="rect" onDragGesture={drag}
+  return <VStack spacing={6} contentShape="rect" {...swipe}
     onAppear={() => {
       gate.visible = true
       if (gate.active && generation !== gate.generation) rebind(gate.generation)

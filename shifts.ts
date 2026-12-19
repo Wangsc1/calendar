@@ -28,7 +28,10 @@ export type ShiftSettings = {
   anchorDate: string | null; anchorIndex: number | null
   cycleRule?: 'list-daily-v1'
 }
-export type ShiftRead = { config: ShiftSettings; error: string | null }
+export type ShiftRead = {
+  config: ShiftSettings; error: string | null
+  failure?: 'unreadable' | 'invalid'; invalidSnapshot?: string
+}
 export function defaultShifts(): ShiftSettings {
   return { schema: 1, enabled: false, shifts: ['白班', '上夜', '下夜', '休息'].map((name, i) => ({
     id: `s${i + 1}`, name, color: LEGACY_SHIFT_COLORS[i].value, style: 'normal',
@@ -68,11 +71,18 @@ export function validateShifts(raw: unknown): ShiftSettings {
     ...(x.cycleRule === 'list-daily-v1' ? { cycleRule: x.cycleRule } : {}) }
 }
 export function readShifts(): ShiftRead {
+  let raw: unknown
   try {
-    const raw = Storage.get<unknown>(SHIFTS_KEY)
-    return { config: raw == null ? defaultShifts() : validateShifts(raw), error: null }
+    raw = Storage.get<unknown>(SHIFTS_KEY)
+    // 部分宿主损坏值会读成 null，不能将仍有内容的键当成首次安装。
+    if (raw == null && typeof Storage.contains === 'function' && Storage.contains(SHIFTS_KEY)) throw new Error('排班不可读')
   } catch {
-    return { config: defaultShifts(), error: '倒班配置无法读取或已损坏，暂不显示排班；原存储未改动。请检查后保存。' }
+    return { config: defaultShifts(), failure: 'unreadable', error: '读取排班失败，已暂停编辑。请重试，原排班不会被覆盖。' }
+  }
+  if (raw == null) return { config: defaultShifts(), error: null }
+  try { return { config: validateShifts(raw), error: null } } catch {
+    return { config: defaultShifts(), failure: 'invalid', invalidSnapshot: JSON.stringify(raw),
+      error: '原排班格式无效。请先重试读取；只有确认重建并修改后返回才会覆盖原配置。' }
   }
 }
 export function saveShifts(value: ShiftSettings): boolean {

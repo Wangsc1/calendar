@@ -121,9 +121,12 @@ export function SettingsPage({
     if (requestWidgetRefresh()) showToast('已请求刷新桌面小组件', 'success')
     else showToast('未能请求刷新桌面小组件', 'error')
   }
-  const persist = (next: Appearance, notify = false) => {
-    const value = normalizeAppearance(next)
+  // 连续 Picker 回调可能共用旧的 props；只合并刚改的字段，写入失败不推进快照。
+  const [appearance] = useState({ committed: settings })
+  const persist = (change: Partial<Appearance>, notify = false) => {
+    const value = normalizeAppearance({ ...appearance.committed, ...change })
     if (!saveAppearance(value)) { showToast('设置未保存，请稍后重试', 'error'); return }
+    appearance.committed = value
     setSettings(value)
     if (!requestWidgetRefresh()) showToast('设置已保存，未能请求刷新小组件', 'warning')
     else if (notify) showToast('每周首日已更新并请求刷新组件', 'success')
@@ -175,21 +178,21 @@ export function SettingsPage({
         <Picker label={<CompactIconLabel title="每周首日" symbol="calendar" fgColor="systemOrange" bgColor={SOFT_BG.orange} />}
           pickerStyle="menu" tint="systemGray"
           value={settings.weekStart} onChanged={(value: number) => {
-            persist({ ...settings, weekStart: value }, true)
+            persist({ weekStart: value }, true)
           }}>
           {[1, 2, 3, 4, 5, 6, 0].map(day => <Text tag={day}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
         </Picker>
         <HStack>
           <CompactIconLabel title="休班显示" symbol="briefcase.fill" fgColor="systemBlue" bgColor={SOFT_BG.blue} /><Spacer />
           <Picker title="休班显示" pickerStyle="segmented" frame={{ width: 112 }} value={settings.holidayStyle}
-            onChanged={(value: 'text' | 'dot') => { persist({ ...settings, holidayStyle: value }) }}>
+            onChanged={(value: 'text' | 'dot') => { persist({ holidayStyle: value }) }}>
             <Text tag="text">字</Text><Text tag="dot">点</Text>
           </Picker>
         </HStack>
         <HStack>
           <CompactIconLabel title="今日显示" symbol="circle.fill" fgColor="#e74748" bgColor={SOFT_BG.red} /><Spacer />
           <Picker title="今日显示" pickerStyle="segmented" frame={{ width: 112 }} value={settings.todayShape}
-            onChanged={(value: 'circle' | 'square') => { persist({ ...settings, todayShape: value }) }}>
+            onChanged={(value: 'circle' | 'square') => { persist({ todayShape: value }) }}>
             <Text tag="circle">圆</Text><Text tag="square">方</Text>
           </Picker>
         </HStack>

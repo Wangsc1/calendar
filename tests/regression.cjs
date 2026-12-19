@@ -373,12 +373,13 @@ function vType(v, name) {
   if (Array.isArray(v)) return v.map(n => vType(n, name)).find(Boolean);
   return v.type?.name === name ? v.type : vType(v.props?.children, name)
 }
-test('六种小组件等待假日请求跨月后使用新日期、班次和下一次刷新时间', async () => {
+test('桌面等待请求后读最新日期与设置，三种锁屏不依赖网络即可绘制', async () => {
   for (const family of ['systemSmall', 'systemMedium', 'systemLarge', 'accessoryInline',
       'accessoryRectangular', 'accessoryCircular'
     ]) {
     const r = runtime();
-    r.setTime('2027-01-31T15:59:59Z');
+    const lock = family.startsWith('accessory')
+    r.setTime(lock ? '2027-01-31T16:00:01Z' : '2027-01-31T15:59:59Z');
     r.Widget.family = family
     if (family.startsWith('system') && family !== 'systemSmall') r.Widget.displaySize = {
       width: 338,
@@ -393,7 +394,15 @@ test('六种小组件等待假日请求跨月后使用新日期、班次和下�
     })
     r.load('widget.tsx');
     await tick();
-    assert(r.pending.length);
+    if (lock) {
+      assert.equal(r.pending.length, 0)
+      assert(r.widget())
+    } else {
+      assert(r.pending.length)
+      const config = r.store.get('calendar.shifts.v1')
+      r.store.set('calendar.shifts.v1', { ...config, shifts: config.shifts.map((s, i) => i ? s : { ...s, name: '外勤' }) })
+      r.store.set('calendar.appearance.v2', { weekStart: 0, todayShape: 'square' })
+    }
     r.setTime('2027-01-31T16:00:01Z');
     r.finish('测试');
     await tick()
@@ -406,13 +415,15 @@ test('六种小组件等待假日请求跨月后使用新日期、班次和下�
       const svg = all(v, 'SVG')[0].props.code;
       for (const code of [svg.light, svg.dark]) {
         assert.match(code, /2027年2月/);
-        assert.match(code, /data-date="2027-02-01"[^]*?白班/);
+        assert.match(code, /data-date="2027-02-01"[^]*?外勤/)
+        assert.match(code, /<rect data-role="today"/)
+        assert(code.indexOf('周日') < code.indexOf('周一'))
         assert(!code.includes('stroke-width="0.6"'))
       }
       assert.equal(all(v, 'Text').find(x => x.props.foregroundStyle === '#ffffff').props.children, '1')
     } else {
       assert.match(JSON.stringify(v), /2027年2月|2月1日|2\/1/);
-      assert.match(JSON.stringify(v), /白班/)
+      assert.match(JSON.stringify(v), lock ? /白班/ : /外勤/)
     }
   }
 })
@@ -525,6 +536,11 @@ function monthPager(time, animated = true, setup = () => {}) {
   setup(r)
   if (animated) {
     r.env.Animation = { easeOut: seconds => ({ seconds }) }
+    r.animations = []
+    r.env.withAnimation = (curve, criteria, fn) => {
+      fn()
+      return new Promise(finish => r.animations.push({ curve, criteria, finish }))
+    }
     r.env.Transition = { pushFrom: () => assert.fail('日期轨道不能叠加推入过渡'), identity: () => ({ identity: true }), opacity: () => assert.fail('详情不应交叉淡化') }
   }
   r.setTime(time)
@@ -554,7 +570,7 @@ function monthPager(time, animated = true, setup = () => {}) {
     let current, preview, slots = []
     if (track.offset) {
       slots = track.children.props.children.map(v => ({ ...v.props,
-        offset: { x: v.props.offset.x + track.offset.x, y: 0 }, position: rail.props.anchor + v.props.offset.x / width }))
+        offset: { x: v.props.offset.x + track.offset.x, y: 0 }, position: Math.round(v.props.offset.x / width) }))
       assert.equal(slots.length, 3)
       assert(slots.every(s => s.transition.identity))
       current = slots.find(s => s.position === pager.index)
@@ -578,24 +594,33 @@ function monthPager(time, animated = true, setup = () => {}) {
     const { year, month: m } = cells[14].props.d
     assert.equal(month(v), `${year}年 ${m}月`)
     assert.equal(page.key, `${year}-${m}`)
-    return { v, drag, cells, selected, weekdays, current, preview, track, region, slots, rail, title: month(v), turn: grid.animation?.value,
+    return { v, drag, cells, selected, weekdays, current, preview, track, region, slots, rail, grid, title: month(v), turn: grid.animation?.value,
       detail: details[0], pager, r,
       seconds: grid.animation?.animation.seconds, edge }
   }
-  read.finishReturn = () => {
+  read.finishReturn = async () => {
     const stage = read()
     assert(stage.pager.preview, '跨月回今天应先准备好屏外目标')
-    const fire = stage.pager.commitPreview
-    assert.equal(r.timers.get(fire), 16)
-    r.timers.delete(fire)
-    fire()
+    assert.equal(r.animations.length, 0)
+    stage.grid.overlay.props.onAppear()
+    stage.grid.overlay.props.onAppear()
+    assert.equal(r.animations.length, 1)
+    const travel = read()
+    const incoming = travel.slots.find(s => s.position === stage.pager.preview.index)
+    assert.equal(incoming.offset.x, 0)
+    assert.equal(travel.title, stage.title)
+    const action = r.animations.shift()
+    assert.equal(action.criteria, 'logicallyComplete')
+    assert.equal(action.curve.seconds, .2)
+    action.finish()
+    await tick()
     return stage
   }
   return read
 }
 const motion = (width, height = 0) => ({ translation: { width, height }, predictedEndTranslation: { width } })
 
-test('首页滑动按方向推入整月，跨年、连续及反向手势不丢月，点选不翻页', () => {
+test('首页滑动按方向推入整月，跨年、连续及反向手势不丢月，点选不翻页', async () => {
   const read = monthPager('2026-12-19T00:00:00Z')
   const start = read()
   assert.equal(start.turn, 0)
@@ -628,9 +653,9 @@ test('首页滑动按方向推入整月，跨年、连续及反向手势不丢�
   assert.equal(read().turn, 5)
   assert.equal(read().edge, 'leading')
   button(read().v, 'arrow.uturn.backward').action()
-  read.finishReturn()
+  await read.finishReturn()
   assert.equal(read().title, start.title)
-  assert.equal(read().turn, 6)
+  assert.equal(read().turn, 5)
   assert.equal(read().edge, 'leading')
   assert.deepEqual(read().selected, start.selected)
 })
@@ -652,7 +677,7 @@ test('短滑、纵向滚动和年份边界不翻页；缺少动画接口时仍�
   assert.equal(read().turn, undefined)
 })
 
-test('箭头与滑动共用动画，跨月回今天只翻一次，同月回今天不叠加详情', () => {
+test('箭头与滑动共用动画，跨月回今天只翻一次，同月回今天不叠加详情', async () => {
   const read = monthPager('2026-12-19T00:00:00Z')
   const first = read()
   const click = (v, name) => button(v, name).action()
@@ -668,15 +693,15 @@ test('箭头与滑动共用动画，跨月回今天只翻一次，同月回今�
   assert.equal(past.turn, 4)
   assert.equal(past.title, '2026年 10月')
   click(past.v, 'arrow.uturn.backward')
-  read.finishReturn()
+  await read.finishReturn()
   const now = read()
   assert.equal(now.title, first.title)
   assert.equal(now.edge, 'trailing')
-  assert.equal(now.turn, 5)
+  assert.equal(now.turn, 4)
   assert.equal(now.pager.preview, null)
   const other = now.cells[10].props
   other.onSelect(other.d)
-  assert.equal(read().turn, 5)
+  assert.equal(read().turn, 4)
   assert.equal(read().pager.preview, null)
   click(read().v, 'arrow.uturn.backward')
   const restored = read()
@@ -685,13 +710,13 @@ test('箭头与滑动共用动画，跨月回今天只翻一次，同月回今�
   assert.equal(restored.detail.type, first.detail.type)
   assert.equal(restored.detail.props.transition, undefined)
   assert.equal(restored.detail.props.key, undefined)
-  assert.equal(restored.turn, 6)
+  assert.equal(restored.turn, 5)
   click(restored.v, 'chevron.right')
   all(read().v, 'VStack').find(n => n.props.onTapGesture).props.onTapGesture()
-  read.finishReturn()
+  await read.finishReturn()
   assert.equal(read().edge, 'leading')
   assert.equal(read().title, first.title)
-  assert.equal(read().turn, 8)
+  assert.equal(read().turn, 6)
   assert.equal(read().pager.preview, null)
 })
 
@@ -732,7 +757,7 @@ test('邻月预热可取消且不额外发请求，跨年边界不计算越界�
     read()
     assert(!r.timers.has(previous))
     button(read().v, 'arrow.uturn.backward').action()
-    read.finishReturn()
+    await read.finishReturn()
     read()
     await tick()
     const requests = r.pending.length, entries = r.store.size
@@ -750,7 +775,7 @@ test('邻月预热可取消且不额外发请求，跨年边界不计算越界�
   }
 })
 
-test('截图回归：开启倒班，2026 年 12 月连续翻至 2027 年 4 月仍有星期、六行日期和班次', () => {
+test('截图回归：开启倒班，2026 年 12 月连续翻至 2027 年 4 月仍有星期、六行日期和班次', async () => {
   const read = monthPager('2026-12-19T00:43:00Z', true, r => {
     r.api.LazyHStack = 'LazyHStack'
     r.store.set('calendar.shifts.v1', {
@@ -778,12 +803,12 @@ test('截图回归：开启倒班，2026 年 12 月连续翻至 2027 年 4 月�
   apr.r.render(apr.cells[3]).props.onTapGesture()
   assert.equal(read().selected.month, 4)
   button(read().v, 'arrow.uturn.backward').action()
-  read.finishReturn()
+  await read.finishReturn()
   assert.equal(read().title, start.title)
   assert.deepEqual(read().selected, start.selected)
 })
 
-test('切月撤回、快速反向、远距回今天和同月消除选择不依赖横向滚动位置', () => {
+test('切月撤回、快速反向、远距回今天和同月消除选择不依赖横向滚动位置', async () => {
   const read = monthPager('2026-06-15T00:00:00Z')
   const first = read()
   first.drag.onEnded(motion(-20))
@@ -796,9 +821,9 @@ test('切月撤回、快速反向、远距回今天和同月消除选择不依�
   const far = read()
   assert.equal(far.title, '2028年 2月')
   button(far.v, 'arrow.uturn.backward').action()
-  read.finishReturn()
+  await read.finishReturn()
   const now = read()
-  assert.equal(now.turn, far.turn + 1)
+  assert.equal(now.turn, far.turn) // 原生动画已完成，提交不再触发第二段
   assert.equal(now.title, first.title)
   assert.deepEqual(now.selected, first.selected)
   now.r.render(now.cells[13]).props.onTapGesture()
@@ -962,7 +987,7 @@ test('只重绘位移组件即可连续拖动：不重测宽、不创建新月�
   assert.equal(read().current.offset.x, 0)
 })
 
-test('录屏操作顺序：连滑三月再反向点五次箭头和今天，整条轨道只变一个偏移，交接不重叠', () => {
+test('录屏操作顺序：连滑三月再反向点五次箭头和今天，整条轨道只变一个偏移，交接不重叠', async () => {
   const read = monthPager('2026-12-19T00:43:00Z')
   read()
   const frames = ['2027年 1月', '2027年 2月', '2027年 3月', '2027年 2月', '2027年 1月',
@@ -973,10 +998,10 @@ test('录屏操作顺序：连滑三月再反向点五次箭头和今天，整�
     const before = read()
     if (i < 3) start.drag.onEnded(motion(-95))
     else button(start.v, i === 8 ? 'arrow.uturn.backward' : 'chevron.left').action()
-    if (i === 8) read.finishReturn()
+    if (i === 8) await read.finishReturn()
     const end = read()
     assert.equal(end.title, title)
-    assert.equal(end.turn, start.turn + 1)
+    assert.equal(end.turn, start.turn + (i === 8 ? 0 : 1))
     assert.equal(end.current.offset.x, 0)
     assert.equal(end.preview.key, before.current.key)
     assert.equal(end.preview.offset.x, i < 3 || i === 8 ? -350 : 350)
@@ -984,13 +1009,10 @@ test('录屏操作顺序：连滑三月再反向点五次箭头和今天，整�
     const from = before.slots.find(s => s.key === end.current.key)
     assert.equal(Math.abs(from.offset.x - before.current.offset.x), 350)
     assert.equal(from.offset.x - end.current.offset.x, before.current.offset.x - end.preview.offset.x)
-    const timer = [...end.r.timers].find(([,delay]) => delay === 230)[0]
-    end.r.timers.delete(timer)
-    timer()
+    assert(![...end.r.timers.values()].includes(230))
     const rest = read()
     assert.equal(rest.current.key, end.current.key)
     assert.equal(rest.current.offset.x, 0)
-    assert.equal(rest.track.offset.x, 0)
     assert.equal(rest.turn, end.turn)
     assert.deepEqual([...rest.slots].map(s => s.offset.x).sort((a,b) => a-b), [-350,0,350])
     const other = rest.slots.find(s => s.offset.x === -350)
@@ -999,7 +1021,7 @@ test('录屏操作顺序：连滑三月再反向点五次箭头和今天，整�
   }
 })
 
-test('从过去年份或未来月份返回，预备页与滑动帧使用同一份日期内容，离场页选中态不变', () => {
+test('从过去年份或未来月份返回，预备页与滑动帧使用同一份日期内容，离场页选中态不变', async () => {
   for (const step of [-15, -2, -1, 1, 4, 17]) {
     const read = monthPager('2026-12-19T00:00:00Z')
     const start = read()
@@ -1008,7 +1030,7 @@ test('从过去年份或未来月份返回，预备页与滑动帧使用同一�
     distant.cells[14].props.onSelect(distant.cells[14].props.d)
     const before = read()
     button(before.v, 'arrow.uturn.backward').action()
-    const stage = read.finishReturn()
+    const stage = await read.finishReturn()
     const incoming = stage.slots.find(s => s.position === stage.pager.preview.index)
     assert.equal(stage.turn, before.turn)
     assert.equal(stage.title, before.title)
@@ -1020,15 +1042,16 @@ test('从过去年份或未来月份返回，预备页与滑动帧使用同一�
     assert.equal(incoming.children.props.background.dark, '#1c1c1e')
     const end = read()
     assert.equal(end.current.children, incoming.children)
-    assert.equal(end.preview.children, stage.current.children)
-    assert.equal(end.turn, before.turn + 1)
+    assert.equal(stage.current.children, before.current.children)
+    assert.equal(end.current.offset.x, 0)
+    assert.equal(end.turn, before.turn)
     assert.equal(end.title, start.title)
     assert.deepEqual(end.selected, start.selected)
     assert.equal(end.pager.preview, null)
   }
 })
 
-test('返回准备期间重复点击只移动一次，新的箭头、拖动、选日能取消旧回调', () => {
+test('返回准备期间重复点击只移动一次，新的箭头、拖动、选日能取消旧回调', async () => {
   for (const action of ['repeat','arrow','drag','select']) {
     const read = monthPager('2026-12-19T00:00:00Z')
     const first = read()
@@ -1041,7 +1064,7 @@ test('返回准备期间重复点击只移动一次，新的箭头、拖动、�
     if (action === 'repeat') {
       button(far.v, 'arrow.uturn.backward').action()
       assert.equal(read().pager.commitPreview, commit)
-      read.finishReturn()
+      await read.finishReturn()
     }
     if (action === 'arrow') button(stage.v, 'chevron.right').action()
     if (action === 'drag') stage.drag.onChanged(motion(37))
@@ -1052,4 +1075,228 @@ test('返回准备期间重复点击只移动一次，新的箭头、拖动、�
     assert.equal(read().turn, stable.turn)
     assert.equal(read().title, action === 'repeat' ? first.title : action === 'arrow' ? '2027年 3月' : far.title)
   }
+})
+
+function shiftScreen(r) {
+  r.load('index.tsx')
+  const page = all(r.render(settings(r.home())), 'NavigationLink')[0].props.destination
+  const hs = [], mode = []
+  const draw = () => r.render(r.render(r.render(page, hs)), mode)
+  draw().props.onAppear()
+  return draw
+}
+
+test('排班读失败不允许编辑或回写模板，恢复读取后仅改开关保留原班次和起算日', () => {
+  const r = runtime(), s = r.load('shifts.ts')
+  const saved = { ...s.defaultShifts(), enabled: true, cycleRule: 'list-daily-v1', anchorIndex: 0, anchorDate: '2026-10-01' }
+  saved.shifts[0].name = '外勤'
+  r.store.set(s.SHIFTS_KEY, saved)
+  const get = r.Storage.get
+  r.Storage.get = k => { if (k === s.SHIFTS_KEY) throw Error('暂不可读'); return get(k) }
+  const draw = shiftScreen(r)
+  assert.equal(all(draw(), 'Picker').length, 0)
+  assert.equal(all(draw(), 'Button').length, 1)
+  draw().props.onDisappear()
+  assert.equal(r.store.get(s.SHIFTS_KEY), saved)
+  draw().props.onAppear()
+  r.Storage.get = get
+  button(draw(), '重试读取').action()
+  const list = draw()
+  all(list, 'Picker')[0].props.onChanged(0)
+  list.props.onDisappear()
+  assert.equal(s.readShifts().config.enabled, false)
+  assert.equal(s.readShifts().config.shifts[0].name, '外勤')
+  assert.equal(s.readShifts().config.anchorDate, '2026-10-01')
+})
+
+test('无效排班需确认重建；取消、未修改、保存前原数据变化均不覆盖', async () => {
+  for (const action of ['cancel', 'inspect', 'replace', 'changed', 'dialog-error']) {
+    const r = runtime(), s = r.load('shifts.ts'), broken = { schema: 99 }
+    r.store.set(s.SHIFTS_KEY, broken)
+    const draw = shiftScreen(r)
+    r.Dialog.confirm = async () => { if (action === 'dialog-error') throw Error('failed'); return action !== 'cancel' }
+    button(draw(), '重建排班').action()
+    await tick()
+    const list = draw()
+    assert.equal(all(list, 'Picker').length, ['cancel', 'dialog-error'].includes(action) ? 0 : 1)
+    if (action === 'replace' || action === 'changed') all(list, 'Picker')[0].props.onChanged(1)
+    if (action === 'changed') r.store.set(s.SHIFTS_KEY, { schema: 98 })
+    list.props.onDisappear()
+    if (action === 'replace') assert.equal(s.readShifts().config.enabled, true)
+    else assert.equal(r.store.get(s.SHIFTS_KEY).schema, action === 'changed' ? 98 : 99)
+  }
+})
+
+test('同一帧连续修改外观，成功项保留，写入失败的选项不带入下一次保存', () => {
+  const r = runtime(); r.load('index.tsx')
+  const pick = all(r.render(settings(r.home())), 'Picker')
+  const save = r.Storage.set
+  pick[0].props.onChanged(0)
+  r.Storage.set = () => false
+  pick[2].props.onChanged('square')
+  r.Storage.set = save
+  pick[1].props.onChanged('dot')
+  const value = r.store.get('calendar.appearance.v2')
+  assert.equal(value.weekStart, 0)
+  assert.equal(value.holidayStyle, 'dot')
+  assert.equal(value.todayShape, 'circle')
+})
+
+// 取自 holiday-cn 2023.json 的跨年元旦样例，保留历史通知字段原貌。
+const historical = {
+  year: 2023, papers: ['http://www.gov.cn/zhengce/zhengceku/2022-12/08/content_5730844.htm'],
+  days: ['2022-12-31','2023-01-01','2023-01-02'].map(date => ({ date, name: '元旦', isOffDay: true }))
+}
+test('历史政府来源、跨通知元旦按公历日查找，重复日期只统计一次，非法来源与错误日期拒收', () => {
+  const r = runtime(), h = r.load('holidays.ts')
+  const after = h.validateHoliday(historical, 2023), before = data(2022, '元旦')
+  before.days.push({ date: '2022-12-31', name: '原安排', isOffDay: false })
+  assert.match(after.papers[0], /^https:\/\/www\.gov\.cn\//)
+  const results = [{ data: before }, { data: after }]
+  for (const days of [results, [...results].reverse()]) {
+    assert(h.holidayOn({year:2022,month:12,day:31},days).isOffDay)
+    assert(h.holidayOn({year:2023,month:1,day:1},days).isOffDay)
+  }
+  for (const item of results) r.store.set(key(item.data.year), item)
+  assert.equal(h.readHolidayCacheSummary().totalDays, 4)
+  for (const url of ['https://www.gov.cn.example/path','http://example.org','ftp://www.gov.cn/path']) {
+    assert.throws(() => h.validateHoliday({...historical, papers:[url]},2023))
+  }
+  for (const date of ['2022-01-01','2023-01-01','2023-02-29','2024-01-01']) {
+    assert.throws(() => h.validateHoliday({...historical,days:[...after.days,{...after.days[0],date}]},2023))
+  }
+})
+
+test('单日小组件在12月底也会合并下一份元旦安排', async () => {
+  const r = runtime(), requests = []
+  r.setTime('2022-12-31T02:00:00Z')
+  r.env.fetch = async url => {
+    requests.push(url)
+    return {ok:true,json:async()=>url.endsWith('2023.json') ? historical : data(2022,'元旦')}
+  }
+  r.load('widget.tsx'); await tick()
+  assert.equal(requests.length, 2)
+  assert(requests.every(url => url.startsWith('https://raw.githubusercontent.com/')))
+  assert(all(r.widget().v,'Text').some(t=>t.props.children==='休'))
+})
+
+test('跨年浏览保留选中日详情，回今天的预备、滑动、落定及后续渲染均保留休班', async () => {
+  for (const [day,mark] of [['01','休'],['10','班']]) {
+    const read = monthPager(`2026-10-${day}T04:00:00Z`)
+    const { r } = read(); await tick(); r.finish(null); await tick()
+    for (let i=0;i<4;i++) {
+      button(read().v,'chevron.right').action()
+      read(); await tick(); r.finish(null); await tick()
+    }
+    const far = read()
+    assert.equal(far.title,'2027年 2月')
+    assert(JSON.stringify(r.render(far.detail)).includes(`${mark} · 国庆节`))
+    button(far.v,'arrow.uturn.backward').action()
+    const stage = read(), target = stage.slots.find(s => s.position === stage.pager.preview.index)
+    const check = slot => {
+      const cell = all(slot.children,vType(slot.children,'DayCell')).find(c=>c.props.d.month===10 && c.props.d.day===Number(day))
+      assert(all(r.render(cell),'Text').some(t=>t.props.children===mark))
+      assert.equal(slot.children,target.children)
+    }
+    check(target)
+    stage.grid.overlay.props.onAppear()
+    check(read().slots.find(s=>s.offset.x===0))
+    assert.equal(r.pending.length,0)
+    r.animations.shift().finish(); await tick()
+    check(read().current); await tick(); check(read().current)
+  }
+})
+
+test('启动同步期间快速翻年复用请求，数据变化只刷新一次；清理使旧通知失效', async () => {
+  for (const clear of [false,true]) {
+    let reloads = 0
+    const read = monthPager('2026-12-19T04:00:00Z',true,r=>{r.Widget.reloadAll=()=>reloads++})
+    const first = read(); await tick()
+    button(first.v,'chevron.right').action(); read()
+    button(first.v,'chevron.right').action(); read(); await tick()
+    assert.equal(first.r.pending.length,2)
+    first.r.pending.find(q=>q.year===2027).finish('元旦'); await tick()
+    if (clear) settings(read().v).props.onClearHolidays()
+    first.r.finish(null); await tick()
+    assert.equal(reloads, clear ? 0 : 1)
+    assert.equal(first.r.store.has(key(2027)),!clear)
+  }
+})
+
+test('两个独立运行时同毫秒启动，旧请求不得覆盖新结果；兼容旧版重试时间戳', async () => {
+  const a=runtime().load('holidays.ts'), b=runtime().load('holidays.ts'), store=new Map()
+  let finish
+  const shared={get:k=>store.get(k),set:(k,v)=>{store.set(k,JSON.parse(JSON.stringify(v)));return true}}
+  const before=a.loadHoliday(2027,{...shared,fetchYear:()=>new Promise(done=>{finish=done})},true,1234)
+  await tick()
+  const after=await b.loadHoliday(2027,{...shared,fetchYear:async()=>data(2027,'新')},true,1234)
+  finish(data(2027,'旧'))
+  assert.equal(after.status,'saved')
+  assert.equal((await before).status,'superseded')
+  assert.equal(store.get(key(2027)).data.days[0].name,'新')
+  store.set(key(2028)+'.attempt',1234)
+  let retries=0
+  await b.loadHoliday(2028,{...shared,fetchYear:async()=>{retries++;return null}},false,2345)
+  assert.equal(retries,0)
+})
+
+test('连续同向和反向不等计时器，起滑前已挂载下一页；后台或离开后的迟到结束事件无效', () => {
+  const read = monthPager('2026-12-19T04:00:00Z')
+  for(const dx of [-1,-1,-1,1,1,-1,1,1]) {
+    const before = read()
+    const expected = before.slots.find(s=>s.offset.x===-dx*350)
+    before.drag.onChanged(motion(dx*40))
+    const moving = read()
+    for (const old of before.slots) assert.equal(moving.slots.find(s=>s.key===old.key).children,old.children)
+    before.drag.onEnded(motion(dx*120))
+    const end = read()
+    assert.equal(end.current.children,expected.children)
+    assert.equal(end.current.offset.x,0)
+  }
+  for (const hide of ['background','disappear']) {
+    const start=read()
+    start.drag.onChanged(motion(-110))
+    if (hide==='background') {start.r.pause();start.r.wake()}
+    else { start.region.props.onDisappear(); start.region.props.onAppear() }
+    start.drag.onEnded(motion(-110))
+    assert.equal(read().title,start.title)
+    assert.equal(read().current.offset.x,0)
+    read().drag.onEnded(motion(-110))
+    assert.equal(read().turn,start.turn+2) // 一次回正、一次翻月
+  }
+})
+
+test('返回途中新的导航不会被旧动画完成回调抢走，缺失挂载通知时仍可返回', async () => {
+  for (const action of ['arrow','guard','legacy']) {
+    const read = monthPager('2026-12-19T04:00:00Z')
+    const start=read()
+    button(start.v,'chevron.left').action()
+    button(read().v,'arrow.uturn.backward').action()
+    const stage=read(),r=stage.r
+    if(action==='arrow') {
+      stage.grid.overlay.props.onAppear()
+      button(stage.v,'chevron.left').action();read()
+      r.animations.shift().finish();await tick()
+      assert.equal(read().title,'2026年 10月')
+    } else {
+      if(action==='legacy') {delete r.env.withAnimation;stage.grid.overlay.props.onAppear();read()}
+      assert.equal(r.timers.get(stage.pager.commitPreview),action==='legacy'?210:900)
+      stage.pager.commitPreview()
+      assert.equal(read().title,start.title)
+    }
+  }
+})
+
+test('新的拖动开始后，旧起点迟到的结束事件既不翻页也不打断当前位移', () => {
+  const read = monthPager('2026-12-19T04:00:00Z')
+  const a = read(), old = { ...motion(-90), startLocation: {x: 288, y: 120} }
+  a.drag.onChanged(old)
+  a.r.pause(); a.r.wake()
+  const b = read(), next = { ...motion(80), startLocation: {x: 50, y: 96} }
+  b.drag.onChanged(next)
+  a.drag.onEnded(old)
+  assert.equal(read().title, a.title)
+  assert.equal(read().current.offset.x, 80)
+  b.drag.onEnded(next)
+  assert.equal(read().title, '2026年 11月')
 })

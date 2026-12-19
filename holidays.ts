@@ -1,5 +1,7 @@
 import { builtin2026 } from './holiday-2026'
-import { dateKey, CivilDate } from './calendar'
+import { dateKey, CivilDate, inCalendarRange, MAX_YEAR } from './calendar'
+
+declare const UUID: { string(): string } | undefined
 
 export type HolidayDay = { name: string; date: string; isOffDay: boolean }
 export type HolidayData = { year: number; papers: string[]; days: HolidayDay[] }
@@ -16,9 +18,11 @@ export function validateHoliday(raw: unknown, year: number): HolidayData {
   if (!raw || typeof raw !== 'object') throw new Error('假日数据不是对象')
   const x = raw as Partial<HolidayData>
   if (x.year !== year || !Array.isArray(x.papers) || !x.papers.length ||
-      !x.papers.every(p => typeof p === 'string' && /^https:\/\/www\.gov\.cn\//.test(p)) ||
+      !x.papers.every(p => typeof p === 'string' && /^https?:\/\/www\.gov\.cn\/[^\s\\]+$/.test(p)) ||
       !Array.isArray(x.days) || !x.days.length || x.days.length > 100) throw new Error('假日年份/官方通知来源无效')
-  const seen = new Set<string>(), datePattern = new RegExp(`^${year}-\\d{2}-\\d{2}$`)
+  // 通知年度与公历年不同：元旦安排可能包含上一年十二月底的调休。
+  const seen = new Set<string>()
+  const datePattern = new RegExp(`^(?:${year}-[0-9]{2}-[0-9]{2}|${year - 1}-12-(?:29|30|31))$`)
   const days: HolidayDay[] = []
   for (const day of x.days) {
     if (!day || typeof day.name !== 'string' || !day.name || day.name.length > 32 ||
@@ -30,7 +34,19 @@ export function validateHoliday(raw: unknown, year: number): HolidayData {
     seen.add(day.date)
     days.push({ name: day.name, date: day.date, isOffDay: day.isOffDay })
   }
-  return { year, papers: [...x.papers], days }
+  if (!days.some(d => d.date.startsWith(`${year}-`))) throw new Error('缺少当年假日')
+  // 这里只规范化政府通知元数据；获取年度 JSON 始终使用 HTTPS。
+  return { year, papers: x.papers.map(p => p.replace(/^http:/, 'https:')), days }
+}
+// 只在确实涉及年末时多看下一份通知（含单日小组件）。
+export function holidayYears(dates: CivilDate[]): number[] {
+  const years = new Set<number>()
+  for (const d of dates) {
+    if (!inCalendarRange(d)) continue
+    years.add(d.year)
+    if (d.month === 12 && d.day >= 29 && d.year < MAX_YEAR) years.add(d.year + 1)
+  }
+  return [...years]
 }
 const PREFIX = 'calendar.holiday.v1.'
 export function localHoliday(year: number, io: HolidayIO): HolidayResult {
@@ -58,9 +74,13 @@ export function loadHoliday(year: number, io: HolidayIO, force = false, now = Da
   if (!force && local.data && (year === 2026 || now - (local.at ?? 0) < 7 * 86400000)) return Promise.resolve(local)
   let attempt: unknown
   try { attempt = io.get(attemptKey) } catch { /* 存储不可读仍可联网 */ }
-  if (!force && !local.data && typeof attempt === 'number' && now - attempt < 86400000) return Promise.resolve(local)
+  // 兼容旧版数值时间戳；重试时间不再充当请求身份。
+  const last = typeof attempt === 'number' ? attempt : (attempt as { at?: number } | null)?.at
+  if (!force && !local.data && typeof last === 'number' && now >= last && now - last < 86400000) return Promise.resolve(local)
+  const id = typeof UUID !== 'undefined' && typeof UUID.string === 'function'
+    ? UUID.string() : `${now}-${Math.random()}-${Math.random()}`
   let marked = false
-  try { marked = io.set(attemptKey, now) } catch { /* 缓存不可写仍可取数 */ }
+  try { marked = io.set(attemptKey, { at: now, id }) } catch { /* 标记不可写则只展示，不落盘 */ }
   const superseded = (): HolidayResult => ({ ...localHoliday(year, io), source: `${year}年请求已失效`, status: 'superseded' })
   // 先登记 Promise，再发起异步操作；兼容 fetchYear 同步抛错。
   const request: Promise<HolidayResult> = Promise.resolve().then(async (): Promise<HolidayResult> => {
@@ -70,7 +90,9 @@ export function loadHoliday(year: number, io: HolidayIO, force = false, now = Da
     if (pending.get(year) !== request) return superseded()
     // App 与小组件可能处于不同运行时；已有更新的请求标记或标记被清理时不再回写。
     if (marked) {
-      try { if (io.get(attemptKey) !== now) return superseded() } catch { /* 同运行时仍有 Promise 身份保护 */ }
+      try {
+        if ((io.get(attemptKey) as { id?: string } | null)?.id !== id) return superseded()
+      } catch { marked = false }
     }
     if (!data) {
       const fallback = localHoliday(year, io)
@@ -78,7 +100,7 @@ export function loadHoliday(year: number, io: HolidayIO, force = false, now = Da
     }
     const changed = !local.data || JSON.stringify(local.data.days) !== JSON.stringify(data.days)
     let saved = false
-    try { saved = io.set(key, { data, at: now }) } catch { /* 本次仍显示已验证数据 */ }
+    try { if (marked) saved = io.set(key, { data, at: now }) } catch { /* 本次仍显示已验证数据 */ }
     return { data, changed, status: saved ? 'saved' : 'unsaved', source: `${year}年联网${saved ? '已缓存' : '（缓存写入失败）'}` }
   }).finally(() => { if (pending.get(year) === request) pending.delete(year) })
   pending.set(year, request)
@@ -94,14 +116,21 @@ function holidayMap(data: HolidayData): Map<string, HolidayDay> {
   return map
 }
 export function holidayOn(d: CivilDate, results: HolidayResult[]): HolidayDay | undefined {
+  const key = dateKey(d)
+  // 同一日只显示一个标记。跨通知重复或修订，以后发布的年度安排优先。
+  if (d.month === 12 && d.day >= 29) {
+    const next = results.find(r => r.data?.year === d.year + 1)?.data
+    const extra = next && holidayMap(next).get(key)
+    if (extra) return extra
+  }
   const data = results.find(r => r.data?.year === d.year)?.data
-  return data ? holidayMap(data).get(dateKey(d)) : undefined
+  return data ? holidayMap(data).get(key) : undefined
 }
 export type HolidayCacheSummary = { years: number[]; totalDays: number; latestAt: number; readable: boolean }
 
 export function readHolidayCacheSummary(): HolidayCacheSummary {
   const years: number[] = []
-  let totalDays = 0
+  const uniqueDates = new Set<string>()
   let latestAt = 0
   try {
     const keys = Storage.keys()
@@ -114,7 +143,7 @@ export function readHolidayCacheSummary(): HolidayCacheSummary {
         if (!entry) continue
         const valid = validateHoliday(entry.data, year)
         years.push(year)
-        totalDays += valid.days.length
+        for (const day of valid.days) uniqueDates.add(day.date)
         if (typeof entry.at === 'number' && Number.isFinite(entry.at) && entry.at > latestAt) {
           latestAt = entry.at
         }
@@ -122,7 +151,7 @@ export function readHolidayCacheSummary(): HolidayCacheSummary {
     }
   } catch { return { years: [], totalDays: 0, latestAt: 0, readable: false } }
   years.sort((a, b) => a - b)
-  return { years, totalDays, latestAt, readable: true }
+  return { years, totalDays: uniqueDates.size, latestAt, readable: true }
 }
 
 export type ClearReport = { removed: number; failed: number; readable: boolean }

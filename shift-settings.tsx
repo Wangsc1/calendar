@@ -1,9 +1,9 @@
 import { Button, Capsule, Circle, EditButton, EnvironmentValuesReader, ForEach, HStack, Image, List, Picker, RoundedRectangle, ScrollView, Section, Spacer, Text, TextField, VStack, ZStack, useMemo, useObservable, useState } from 'scripting'
 import type { Observable, VirtualNode } from 'scripting'
-import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS } from './shifts'
+import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS, readShifts } from './shifts'
 import { requestWidgetRefresh } from './widget-refresh'
 import { ShiftBadge } from './shift-badge'
-import { ShiftEditor, allocateShiftId, commitShiftEditor, orderedShiftDraft } from './shift-editor'
+import { ShiftEditor, createShiftEditor, allocateShiftId, commitShiftEditor, orderedShiftDraft } from './shift-editor'
 
 // 仅合并展示色板：保留新色顺序，再追加未重复的合法旧色；不迁移任何已存颜色。
 const APPEARANCE_COLORS = [...SHIFT_COLORS, ...LEGACY_SHIFT_COLORS].filter((c, i, all) => all.findIndex(x => x.value === c.value) === i)
@@ -147,7 +147,35 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
   const [legacySort, setLegacySort] = useState(false)
   const [sorting] = useState<{ editing: boolean; isolated?: boolean; exit: () => void }>({ editing: false, exit: () => {} })
   // 更新稳定会话后再重绘；旧onDisappear闭包也会读取最新输入，不用effect清理保存。
-  const setDraft = (value: ShiftSettings) => { editor.draft = orderedShiftDraft(value); applyDraft(editor.draft) }
+  const setDraft = (value: ShiftSettings) => {
+    if (editor.storageBroken) return
+    editor.draft = orderedShiftDraft(value)
+    applyDraft(editor.draft)
+  }
+  const [recovery] = useState({ confirming: false })
+  const recover = async (rebuild: boolean) => {
+    if (!editor.visible || !editor.storageBroken || recovery.confirming) return
+    const original = editor.saved
+    if (rebuild) {
+      if (original.failure !== 'invalid' || !original.invalidSnapshot) return
+      recovery.confirming = true
+      try {
+        const confirmed = await Dialog.confirm({ title: '使用默认班次重建？',
+          message: '修改后返回将替换无法解析的原排班，无法撤销。只查看不会写入。', cancelLabel: '取消', confirmLabel: '重建' })
+        if (!confirmed || !editor.visible || editor.saved !== original) return
+      } catch {
+        setNotice('无法确认重建，原排班未改动。请重试读取。')
+        return
+      } finally { recovery.confirming = false }
+    }
+    const state = readShifts()
+    const approved = rebuild && state.failure === 'invalid' && state.invalidSnapshot === original.invalidSnapshot
+    Object.assign(editor, createShiftEditor(state), { visible: true, rebuildSnapshot: approved ? state.invalidSnapshot : undefined })
+    if (approved) editor.storageBroken = false
+    applyDraft(editor.draft)
+    setNotice(approved ? '已允许重建。修改后返回将覆盖原配置。' : state.error || '')
+    onSaved(state)
+  }
   const showPalette = (presented: boolean) => {
     palette.presented = presented
     setPalettePresented(presented)
@@ -196,7 +224,7 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
     setDraft({ ...editor.draft, shifts: editor.draft.shifts.filter(s => s.id !== request.shift.id) })
   }
   const leave = () => {
-    if (deletion.presented || palette.presented || !editor.visible) return
+    if (recovery.confirming || deletion.presented || palette.presented || !editor.visible) return
     sorting.exit()
     editor.visible = false
     const previous = editor.saved, result = commitShiftEditor(editor)
@@ -291,18 +319,22 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
           <Button title="取消" role="cancel" action={() => { if (deleteRequest) finishDelete(deleteRequest, false) }} />
         </>,
       }}>
-      <Section header={<Text>倒班显示</Text>}>
+      {editor.storageBroken ? <Section header={<Text>排班保护</Text>}>
+        <Text font={13} foregroundStyle="systemOrange">{notice || editor.saved.error}</Text>
+        <Button title="重试读取" action={() => { void recover(false) }} />
+        {editor.saved.failure === 'invalid' ? <Button title="重建排班…" role="destructive" action={() => { void recover(true) }} /> : null}
+      </Section> : <Section header={<Text>倒班显示</Text>}>
         <Picker title="倒班显示" pickerStyle="segmented" value={draft.enabled ? 1 : 0}
           onChanged={(value: number) => setDraft({ ...editor.draft, enabled: value === 1 })}>
           <Text tag={0}>关闭</Text><Text tag={1}>开启</Text>
         </Picker>
         {notice ? <Text font={13} foregroundStyle="systemOrange">{notice}</Text> : null}
-      </Section>
-      <Section header={<HStack frame={{ maxWidth: 'infinity' }}><Text>班次设置</Text><Spacer />{sortButton}</HStack>}
+      </Section>}
+      {editor.storageBroken ? null : <Section header={<HStack frame={{ maxWidth: 'infinity' }}><Text>班次设置</Text><Spacer />{sortButton}</HStack>}
         footer={<Text>班次循环按照以上排序从当日开始循环</Text>}>
         {readSystemMode ? rows.system : sorting.editing ? rows.locked : rows.normal}
         {withLock(addButton)}
-      </Section>
+      </Section>}
     </List>
   }
   return <SortList render={renderList} />

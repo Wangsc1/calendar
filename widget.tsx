@@ -1,18 +1,19 @@
 import { Capsule, HStack, Spacer, SVG, Text, VStack, ZStack, Widget, gradient } from 'scripting'
 import { chinaToday, layoutDates, nextChinaMidnight, dayInfo, MIN_YEAR, MAX_YEAR, readAppearance, widgetLayout, WEEKDAY_NAMES } from './calendar'
-import { holidayOn, loadHoliday, localHoliday, scriptingHolidayIO } from './holidays'
+import { holidayOn, holidayYears, loadHoliday, localHoliday, scriptingHolidayIO } from './holidays'
 import { DateLabel, lightSVG, renderCalendarSVG } from './render'
 import { readShifts, shiftOn } from './shifts'
 import { ShiftBadge } from './shift-badge'
 
 async function run() {
-  const settings = readAppearance(), mode = widgetLayout(Widget.family)
-  const shifts = readShifts().config
-  const start = chinaToday()
-  const years = [...new Set(layoutDates(start, mode, settings.weekStart).map(d => d.year))]
-  const results = await Promise.all(years.filter(y => y >= MIN_YEAR && y <= MAX_YEAR).map(async y =>
-    [y, await loadHoliday(y, scriptingHolidayIO)] as const))
-  // 联网可能跨午夜；绘制和下次刷新必须使用同一次读钟。新跨入的年份只读本地，避免再等待网络。
+  const mode = widgetLayout(Widget.family)
+  const accessory = Widget.family.startsWith('accessory')
+  // 锁屏只用日期、节气和班次，不查假日缓存、不发网络请求。
+  const results = accessory ? [] : await Promise.all(
+    holidayYears(layoutDates(chinaToday(), mode, readAppearance().weekStart)).map(async y =>
+      [y, await loadHoliday(y, scriptingHolidayIO)] as const))
+  // 请求期间可能跨日或修改首日、班次。按最终配置重算范围，新增年度只读本地。
+  const settings = readAppearance(), shifts = readShifts().config
   const now = new Date(), today = chinaToday(now), shift = shiftOn(today, shifts)
   const range = layoutDates(today, mode, settings.weekStart)
   const reload = { reloadPolicy: { policy: 'after' as const, date: nextChinaMidnight(now) } }
@@ -20,9 +21,7 @@ async function run() {
     Widget.present(<Text widgetBackground={{ light: '#ffffff', dark: '#28282a' }}>农历支持1901—2099年；当前范围超出边界</Text>, reload)
     return
   }
-  const byYear = new Map(results)
-  const holidays = [...new Set(range.map(d => d.year))].map(y => byYear.get(y) ?? localHoliday(y, scriptingHolidayIO))
-  if (Widget.family.startsWith('accessory')) {
+  if (accessory) {
     const i = dayInfo(today)
     const view = Widget.family === 'accessoryInline'
       ? <Text lineLimit={1}>{`${today.month}月${today.day}日 ${i.label}${shift ? ' · ' + shift.name : ''}`}</Text>
@@ -38,6 +37,8 @@ async function run() {
     Widget.present(view, reload)
     return
   }
+  const byYear = new Map(results)
+  const holidays = holidayYears(range).map(y => byYear.get(y) ?? localHoliday(y, scriptingHolidayIO))
   const size = Widget.displaySize
   if (mode === 'day') {
     // 小号使用原生文字和系统小组件边距，避免SVG在内容区内被二次缩放。

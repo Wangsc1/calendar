@@ -1,5 +1,5 @@
 import { chinaToday, dateKey } from './calendar'
-import { ShiftRead, ShiftSettings, saveShifts, validateShifts } from './shifts'
+import { ShiftRead, ShiftSettings, readShifts, saveShifts, validateShifts } from './shifts'
 
 function maxShiftSeq(config: ShiftSettings): number {
   return config.shifts.reduce((max, s) => {
@@ -22,12 +22,12 @@ function editableSnapshot(config: ShiftSettings): string {
 // Home持有整个编辑会话，返回失败时草稿仍在；生命周期回调只读该稳定对象的最新值。
 export type ShiftEditor = {
   draft: ShiftSettings; saved: ShiftRead; visible: boolean; editError: boolean
-  storageBroken: boolean; nextShiftSeq: number
+  storageBroken: boolean; rebuildSnapshot?: string; nextShiftSeq: number
 }
 export function createShiftEditor(state: ShiftRead): ShiftEditor {
   return {
     draft: state.config, saved: state, visible: false, editError: false,
-    storageBroken: Boolean(state.error), nextShiftSeq: maxShiftSeq(state.config) + 1,
+    storageBroken: Boolean(state.failure || state.error), nextShiftSeq: maxShiftSeq(state.config) + 1,
   }
 }
 export function allocateShiftId(editor: ShiftEditor): string {
@@ -53,12 +53,16 @@ export function commitShiftEditor(editor: ShiftEditor): ShiftCommit {
     editor.saved = { ...editor.saved, error }; editor.editError = true
     return { changed: false, state: editor.saved, error }
   }
+  // 即使旧的界面回调仍能修改模板，也不能从读取失败状态自动写回。
+  if (editor.storageBroken) return { changed: false, state: editor.saved, error: null }
   const previous = editor.saved.config, draft = orderedShiftDraft(editor.draft)
   // 仅打开查看或改动后还原（含首次安装、旧版配置及坏存储回退模板），均不写入存储、不提前锁定或重置起算日。
   if (editableSnapshot(draft) === editableSnapshot(previous)) {
-    if (!editor.storageBroken) {
-      editor.draft = orderedShiftDraft(previous)
-      if (editor.editError) { editor.saved = { config: previous, error: null }; editor.editError = false }
+    editor.draft = orderedShiftDraft(previous)
+    if (editor.editError) { editor.saved = { ...editor.saved, error: null }; editor.editError = false }
+    if (editor.rebuildSnapshot !== undefined) {
+      // 确认后没有真正修改，离开即撤销重建许可。
+      Object.assign(editor, createShiftEditor(readShifts()), { rebuildSnapshot: undefined })
     }
     return { changed: false, state: editor.saved, error: null }
   }
@@ -70,16 +74,26 @@ export function commitShiftEditor(editor: ShiftEditor): ShiftCommit {
     value = validateShifts({ ...draft, cycleRule: 'list-daily-v1',
       anchorDate: reset ? dateKey(chinaToday()) : previous.anchorDate, anchorIndex: 0 })
   } catch (error) { return failed(String(error).replace(/^Error: /, '')) }
-  if (!editor.storageBroken && JSON.stringify(value) === JSON.stringify(validateShifts(previous))) {
+  if (editor.rebuildSnapshot === undefined && JSON.stringify(value) === JSON.stringify(validateShifts(previous))) {
     editor.draft = value
     if (editor.editError) { editor.saved = { config: previous, error: null }; editor.editError = false }
     return { changed: false, state: editor.saved, error: null }
+  }
+  if (editor.rebuildSnapshot !== undefined) {
+    const latest = readShifts()
+    if (latest.failure !== 'invalid' || latest.invalidSnapshot !== editor.rebuildSnapshot) {
+      editor.storageBroken = true
+      editor.rebuildSnapshot = undefined
+      editor.saved = latest
+      return failed('原配置已改变或无法再次读取，请重试读取')
+    }
   }
   if (!saveShifts(value)) return failed('保存失败，请稍后重试')
   editor.draft = value
   editor.saved = { config: value, error: null }
   editor.editError = false
   editor.storageBroken = false
+  editor.rebuildSnapshot = undefined
   editor.nextShiftSeq = Math.max(editor.nextShiftSeq, maxShiftSeq(value) + 1)
   return { changed: true, state: editor.saved, error: null }
 }

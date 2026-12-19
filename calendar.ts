@@ -126,7 +126,11 @@ export function dayInfo(d: CivilDate): DayInfo {
   const info: DayInfo = { ...d, key, weekday: weekday(d), lunarDay: day,
     lunarLabel, festivals, term, label,
     footer: `${l.getYearInGanZhi()}${l.getYearShengXiao()}年 ${lunarMonth}${l.getDayInChinese()}` }
-  if (dayInfoCache.size >= 512) dayInfoCache.clear()
+  // 分批预热相邻月时逐条淘汰，避免到达上限后把刚算好的整月一起清掉。
+  if (dayInfoCache.size >= 512) {
+    const oldest = dayInfoCache.keys().next()
+    if (!oldest.done) dayInfoCache.delete(oldest.value)
+  }
   dayInfoCache.set(key, info)
   return info
 }

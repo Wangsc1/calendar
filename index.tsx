@@ -1,6 +1,6 @@
 import { Button, Capsule, Circle, GeometryReader, HStack, Image, Navigation, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useMemo, useState } from 'scripting'
 import type { VirtualNode } from 'scripting'
-import { Appearance, CivilDate, MAX_YEAR, MIN_YEAR, WEEKDAY_NAMES, addDays, chinaToday, clampCalendarDate, dateKey, dayInfo, inCalendarRange, isWeekend, monthGrid, readAppearance, weekOrder } from './calendar'
+import { Appearance, CivilDate, WEEKDAY_NAMES, addDays, chinaToday, clampCalendarDate, dateKey, dayInfo, inCalendarRange, isWeekend, monthGrid, readAppearance, weekOrder } from './calendar'
 import { HolidayResult, holidayOn } from './holidays'
 import { useHomeHolidays } from './home-holidays'
 import { requestWidgetRefresh } from './widget-refresh'
@@ -44,59 +44,81 @@ const shiftMonth = (d: CivilDate, n: number): CivilDate => {
   const index = d.year * 12 + d.month - 1 + n
   return { year: Math.floor(index / 12), month: index % 12 + 1, day: 1 }
 }
-// 只在日期网格上监听翻页序号，普通重绘、点箭头和回到今天不启动滑动动画。
 const canSlide = typeof Animation !== 'undefined' && typeof Animation.easeOut === 'function'
   && typeof Transition !== 'undefined' && typeof Transition.pushFrom === 'function'
+const ROW_GAP = 4
+const GRID_HEIGHT = 6 * HOME_CELL_HEIGHT + 5 * ROW_GAP
 
 type MonthEdge = 'leading' | 'trailing'
 function useMonthPage(initial: CivilDate) {
-  // 同一轮渲染前可能连续收到手势；始终以上一次已接受的目标月为准。
-  const [cursor] = useState({ current: { view: { ...initial, day: 1 }, edge: 'trailing' as MonthEdge, turn: 0 } })
+  // 连续手势和按钮都从最近一次目标月起算；回到今天只提交一次选中日与月份。
+  const [cursor] = useState({ current: {
+    view: { ...initial, day: 1 }, selected: initial, edge: 'trailing' as MonthEdge, turn: 0, fade: 0,
+  } })
   const [page, setPage] = useState(cursor.current)
   const update = (patch: Partial<typeof page>) => {
     cursor.current = { ...cursor.current, ...patch }
     setPage(cursor.current)
   }
-  const move = (step: 1 | -1, swipe = false) => {
-    const next = shiftMonth(cursor.current.view, step)
-    if (next.year < MIN_YEAR || next.year > MAX_YEAR) return
-    if (!swipe || !canSlide) return update({ view: next })
-    update({ view: next, edge: step > 0 ? 'trailing' : 'leading', turn: cursor.current.turn + 1 })
+  const showMonth = (target: CivilDate, select = false, animate = true) => {
+    if (!inCalendarRange(target)) return
+    const { view, selected, turn, fade } = cursor.current
+    const delta = (target.year - view.year) * 12 + target.month - view.month
+    if (!delta) {
+      if (select && dateKey(selected) !== dateKey(target)) {
+        // 同月不空滑：选中底形消退，详情卡原位交叉淡化。
+        update({ selected: target, fade: animate ? fade + 1 : fade })
+      }
+      return
+    }
+    update({
+      view: { ...target, day: 1 }, selected: select ? target : selected,
+      edge: delta > 0 ? 'trailing' : 'leading', turn: animate ? turn + 1 : turn,
+    })
   }
+  const move = (step: 1 | -1) => showMonth(shiftMonth(cursor.current.view, step))
   const drag = {
     minDistance: 20,
-    // 反向滑动时让旧页提前采用同一推出方向；不随每帧位移重绘日期格。
-    onChanged: canSlide ? ({ translation: { width, height } }: { translation: { width: number; height: number } }) => {
-      if (Math.abs(width) < 20 || Math.abs(width) < Math.abs(height) * 1.5) return
-      const edge = width < 0 ? 'trailing' : 'leading'
-      if (cursor.current.edge !== edge) update({ edge })
-    } : undefined,
     onEnded: (details: { predictedEndTranslation: { width: number }; translation: { height: number } }) => {
       const dx = details.predictedEndTranslation.width, dy = details.translation.height
       if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return
-      move(dx < 0 ? 1 : -1, true)
+      move(dx < 0 ? 1 : -1)
     },
   }
-  const animation = useMemo(() => canSlide ? Animation.easeOut(0.24) : undefined, [])
+  const animation = useMemo(() => canSlide ? Animation.easeOut(0.20) : undefined, [])
   const transition = useMemo(() => canSlide ? Transition.pushFrom(page.edge) : undefined, [page.edge])
+  const opacity = useMemo(() => canSlide && typeof Transition.opacity === 'function' ? Transition.opacity() : undefined, [])
   return {
-    view: page.view, setView: (view: CivilDate) => update({ view }), move, drag, transition,
-    slide: animation ? { animation, value: page.turn } : undefined,
+    view: page.view, selected: page.selected, setSelected: (selected: CivilDate) => update({ selected }),
+    returnToday: (today: CivilDate, animate = true) => showMonth(today, true, animate), move, drag, transition,
+    slide: animation ? { animation, value: page.turn + page.fade } : undefined,
+    detailFade: animation && opacity ? { animation, value: page.fade } : undefined, opacity,
   }
 }
-function DayCell({ d, month, today, selected, holidays, settings, shifts, onSelect }: {
-  d: CivilDate; month: number; today: string; selected: string; holidays: HolidayResult[]; settings: Appearance; shifts: ShiftSettings; onSelect: (d: CivilDate) => void
+
+// 翻页结束后分小批填充已有农历缓存；不预取假日、不写入存储、不触发页面刷新。
+function useNearbyDays(view: CivilDate, weekStart: number) {
+  useEffect(() => {
+    const queue = [-1, 1].map(n => shiftMonth(view, n)).filter(inCalendarRange)
+      .flatMap(month => monthGrid(month, weekStart)).filter(inCalendarRange)
+    let index = 0
+    const warm = () => {
+      const end = Math.min(index + 6, queue.length)
+      while (index < end) dayInfo(queue[index++])
+      if (index < queue.length) timer = setTimeout(warm, 16)
+    }
+    let timer = setTimeout(warm, 240)
+    return () => clearTimeout(timer)
+  }, [view.year, view.month, weekStart])
+}
+function DayCell({ g, d, month, today, selected, holidays, settings, shifts, onSelect }: {
+  g: ReturnType<typeof homeCellLayout>; d: CivilDate; month: number; today: string; selected: string; holidays: HolidayResult[]; settings: Appearance; shifts: ShiftSettings; onSelect: (d: CivilDate) => void
 }) {
   if (!inCalendarRange(d)) {
-    return <VStack spacing={1} frame={{ minWidth: 0, maxWidth: 'infinity', minHeight: HOME_CELL_HEIGHT, maxHeight: HOME_CELL_HEIGHT }} opacity={0.35}>
-      <GeometryReader>{proxy => {
-        const g = homeCellLayout(proxy.size.width)
-        return <ZStack frame={{ width: g.width, height: g.height }}>
-          <Text font={18} fontWeight="semibold" foregroundStyle="label" lineLimit={1}
-            frame={{ width: g.width, height: 22 }} position={{ x: g.x, y: g.dateCenterY }}>{String(d.day)}</Text>
-        </ZStack>
-      }}</GeometryReader>
-    </VStack>
+    return <ZStack frame={{ width: g.width, height: g.height }} opacity={0.35}>
+      <Text font={18} fontWeight="semibold" foregroundStyle="label" lineLimit={1}
+        frame={{ width: g.width, height: 22 }} position={{ x: g.x, y: g.dateCenterY }}>{String(d.day)}</Text>
+    </ZStack>
   }
   const info = dayInfo(d), isToday = info.key === today, isSelected = info.key === selected && !isToday
   const outside = d.month !== month, mark = holidayOn(d, holidays), shift = shiftOn(d, shifts)
@@ -105,39 +127,33 @@ function DayCell({ d, month, today, selected, holidays, settings, shifts, onSele
   const label = isToday || info.lunarDay === 1 ? info.lunarLabel : info.label
   const markColor = mark?.isOffDay ? '#55a9ff' : '#ffad52'
   const calendarOpacity = shift ? { opacity: isToday ? 1 : dim } : {}
-  return <VStack spacing={1} frame={{ minWidth: 0, maxWidth: 'infinity', minHeight: HOME_CELL_HEIGHT, maxHeight: HOME_CELL_HEIGHT }} opacity={shift ? 1 : isToday ? 1 : dim}
+  const todayFrame = { width: g.todayDiameter, height: g.todayDiameter }
+  const todayPosition = { x: g.x, y: g.todayCenterY }
+  const light = shift ? shiftPaint(shift, 'light') : null, dark = shift ? shiftPaint(shift, 'dark') : null
+  return <ZStack frame={{ width: g.width, height: g.height }} opacity={shift ? 1 : isToday ? 1 : dim}
     contentShape="rect" onTapGesture={() => onSelect(d)}>
-    <GeometryReader>{proxy => {
-      // GeometryReader在已固定56点的整格中只读宽度，不再测Text/VStack背景的未知高度。
-      const g = homeCellLayout(proxy.size.width)
-      const todayFrame = { width: g.todayDiameter, height: g.todayDiameter }
-      const todayPosition = { x: g.x, y: g.todayCenterY }
-      const light = shift ? shiftPaint(shift, 'light') : null, dark = shift ? shiftPaint(shift, 'dark') : null
-      return <ZStack frame={{ width: g.width, height: g.height }}>
-        {/* 今日与非今日选择共用同一几何底形，避免整格background把灰圈中心移向班次。 */}
-        {isToday || isSelected ? settings.todayShape === 'circle'
-          ? <Circle {...(isToday ? {} : calendarOpacity)} fill={isToday ? '#e74748' : SELECTED_BG} frame={todayFrame} position={todayPosition} />
-          : <RoundedRectangle {...(isToday ? {} : calendarOpacity)} cornerRadius={CALENDAR_TODAY_CORNER}
-              fill={isToday ? '#e74748' : SELECTED_BG} frame={todayFrame} position={todayPosition} /> : null}
-        <Text {...calendarOpacity} font={18} fontWeight="semibold" foregroundStyle={color} lineLimit={1}
-          frame={{ width: g.width, height: 22 }} position={{ x: g.x, y: g.dateCenterY }}>{String(d.day)}</Text>
-        <Text {...calendarOpacity} font={10} fontWeight="medium" foregroundStyle={color} lineLimit={1} minScaleFactor={0.6}
-          frame={{ width: Math.max(0, g.width - 6), height: 12 }} position={{ x: g.x, y: g.lunarCenterY }}>{label}</Text>
-        {info.lunarDay === 1 ? <Rectangle {...calendarOpacity} fill={isToday ? 'white' : '#e74748'}
-          frame={{ width: 12, height: 2 }} position={{ x: g.x, y: g.lunarLineY }} /> : null}
-        {/* 休/班保持在公历数字右上角相对位置，并在窄屏格宽下自动钳制防止越出格右缘。 */}
-        {mark ? <Text {...calendarOpacity} font={9} fontWeight="heavy" foregroundStyle={markColor} lineLimit={1} fixedSize
-          position={{ x: g.holidayX, y: g.holidayY }}>{settings.holidayStyle === 'dot' ? '●' : mark.isOffDay ? '休' : '班'}</Text> : null}
-        {/* 背景本身明确col−10，不依赖Text intrinsic宽或frame/background修饰器执行顺序。 */}
-        {shift && light && dark ? <RoundedRectangle cornerRadius={3} fill={{ light: light.background, dark: dark.background }}
-            frame={{ width: g.shiftWidth, height: g.shiftHeight }} position={{ x: g.x, y: g.shiftCenterY }} /> : null}
-        {shift && light && dark ? <Text font={shiftLabelFont(shift.name, 9, g.shiftWidth, g.shiftHeight)} fontWeight="medium" lineLimit={1} minScaleFactor={0.6}
-            foregroundStyle={{ light: light.foreground, dark: dark.foreground }}
-            frame={{ width: Math.max(0, g.shiftWidth - 6), height: g.shiftHeight - 2 }} position={{ x: g.x, y: g.shiftCenterY }}>{shift.name}</Text>
-        : null}
-      </ZStack>
-    }}</GeometryReader>
-  </VStack>
+    {/* 今日与非今日选择共用同一几何底形，避免整格background把灰圈中心移向班次。 */}
+    {isToday || isSelected ? settings.todayShape === 'circle'
+      ? <Circle {...(isToday ? {} : calendarOpacity)} fill={isToday ? '#e74748' : SELECTED_BG} frame={todayFrame} position={todayPosition} />
+      : <RoundedRectangle {...(isToday ? {} : calendarOpacity)} cornerRadius={CALENDAR_TODAY_CORNER}
+          fill={isToday ? '#e74748' : SELECTED_BG} frame={todayFrame} position={todayPosition} /> : null}
+    <Text {...calendarOpacity} font={18} fontWeight="semibold" foregroundStyle={color} lineLimit={1}
+      frame={{ width: g.width, height: 22 }} position={{ x: g.x, y: g.dateCenterY }}>{String(d.day)}</Text>
+    <Text {...calendarOpacity} font={10} fontWeight="medium" foregroundStyle={color} lineLimit={1} minScaleFactor={0.6}
+      frame={{ width: Math.max(0, g.width - 6), height: 12 }} position={{ x: g.x, y: g.lunarCenterY }}>{label}</Text>
+    {info.lunarDay === 1 ? <Rectangle {...calendarOpacity} fill={isToday ? 'white' : '#e74748'}
+      frame={{ width: 12, height: 2 }} position={{ x: g.x, y: g.lunarLineY }} /> : null}
+    {/* 休/班保持在公历数字右上角相对位置，并在窄屏格宽下自动钳制防止越出格右缘。 */}
+    {mark ? <Text {...calendarOpacity} font={9} fontWeight="heavy" foregroundStyle={markColor} lineLimit={1} fixedSize
+      position={{ x: g.holidayX, y: g.holidayY }}>{settings.holidayStyle === 'dot' ? '●' : mark.isOffDay ? '休' : '班'}</Text> : null}
+    {/* 背景本身明确col−10，不依赖Text intrinsic宽或frame/background修饰器执行顺序。 */}
+    {shift && light && dark ? <RoundedRectangle cornerRadius={3} fill={{ light: light.background, dark: dark.background }}
+        frame={{ width: g.shiftWidth, height: g.shiftHeight }} position={{ x: g.x, y: g.shiftCenterY }} /> : null}
+    {shift && light && dark ? <Text font={shiftLabelFont(shift.name, 9, g.shiftWidth, g.shiftHeight)} fontWeight="medium" lineLimit={1} minScaleFactor={0.6}
+        foregroundStyle={{ light: light.foreground, dark: dark.foreground }}
+        frame={{ width: Math.max(0, g.shiftWidth - 6), height: g.shiftHeight - 2 }} position={{ x: g.x, y: g.shiftCenterY }}>{shift.name}</Text>
+    : null}
+  </ZStack>
 }
 function HomePage({ initialSettings, initialShifts, initialEditor }: {
   initialSettings: Appearance; initialShifts: ShiftRead; initialEditor: ShiftEditor
@@ -146,8 +162,8 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   const [today, setToday] = useState(chinaToday())
   const todayKey = dateKey(today), safeToday = clampCalendarDate(today)
   const [settings, setSettings] = useState(initialSettings)
-  const { view, setView, move, drag, slide, transition } = useMonthPage(safeToday)
-  const [selected, setSelected] = useState<CivilDate>(safeToday)
+  const { view, selected, setSelected, returnToday, move, drag, slide, transition, detailFade, opacity } = useMonthPage(safeToday)
+  useNearbyDays(view, settings.weekStart)
   const [shiftState, setShiftState] = useState(initialShifts)
   const [shiftEditor] = useState(initialEditor)
   const [clock] = useState({
@@ -171,10 +187,7 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
       const nextSafe = clampCalendarDate(next)
       const wasOnToday = clock.selectedKey === prevSafeKey && clock.viewYm === prevSafeKey.slice(0, 7)
       setToday(next)
-      if (wasOnToday) {
-        setSelected(nextSafe)
-        setView({ year: nextSafe.year, month: nextSafe.month, day: 1 })
-      }
+      if (wasOnToday) returnToday(nextSafe, false)
       requestWidgetRefresh()
     }
     const schedule = () => {
@@ -205,8 +218,7 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   const jumpToday = () => {
     const now = chinaToday(), current = clampCalendarDate(now)
     if (dateKey(now) !== todayKey) setToday(now)
-    setView({ year: current.year, month: current.month, day: 1 })
-    setSelected(current)
+    returnToday(current)
   }
   const todayInfo = inCalendarRange(today) ? dayInfo(today) : null
   const todayShift = shiftOn(today, shiftState.config)
@@ -268,20 +280,30 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
                   foregroundStyle={isWeekend(day) ? 'tertiaryLabel' : 'secondaryLabel'}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
               </HStack>
               <Rectangle fill="separator" frame={{ maxWidth: 'infinity', height: 0.5 }} opacity={0.55} />
-              <ZStack clipped animation={slide}>
-                <VStack key={`${view.year}-${view.month}`} spacing={4} transition={transition}>
-                  {rows.map(row => <HStack spacing={0} frame={{ maxWidth: 'infinity' }}>
-                    {row.map(d => <DayCell d={d} month={view.month} today={todayKey} selected={selectedKey}
-                      holidays={holidays} settings={settings} shifts={shiftState.config} onSelect={setSelected} />)}
-                  </HStack>)}
-                </VStack>
-              </ZStack>
+              {/* 容器不随月份重建。整页只测一次宽度，七列共用同一套坐标。 */}
+              <VStack spacing={0} frame={{ maxWidth: 'infinity', height: GRID_HEIGHT }}>
+                <GeometryReader>{proxy => {
+                  const g = homeCellLayout(proxy.size.width / 7)
+                  return <ZStack clipped animation={slide} frame={{ width: proxy.size.width, height: GRID_HEIGHT }}>
+                    <VStack key={`${view.year}-${view.month}`} spacing={ROW_GAP} transition={transition}>
+                      {rows.map(row => <HStack spacing={0}>
+                        {row.map(d => <DayCell g={g} d={d} month={view.month} today={todayKey} selected={selectedKey}
+                          holidays={holidays} settings={settings} shifts={shiftState.config} onSelect={setSelected} />)}
+                      </HStack>)}
+                    </VStack>
+                  </ZStack>
+                }}</GeometryReader>
+              </VStack>
             </VStack>
           </VStack>
         </Card>
 
         <Card padding={14}>
-          <DateDetail today={today} selected={selected} holidays={holidays} shifts={shiftState.config} />
+          <ZStack animation={detailFade}>
+            <VStack key={`detail-${detailFade?.value ?? 0}`} spacing={0} transition={opacity}>
+              <DateDetail today={today} selected={selected} holidays={holidays} shifts={shiftState.config} />
+            </VStack>
+          </ZStack>
         </Card>
       </VStack>
     </ScrollView>

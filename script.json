@@ -1,8 +1,9 @@
 {
   "name": "calendar",
+  "iconImage": "https://raw.githubusercontent.com/Wangsc1/calendar/main/assets/icon.png?v=1.8.52",
   "icon": "calendar",
   "color": "#e74748",
-  "version": "1.8.51",
+  "version": "1.8.52",
   "description": "Chinese lunar and rotating shift calendar with solar terms, holiday updates, home screen widgets and light/dark themes",
   "localizedNames": {
     "zh": "日历"

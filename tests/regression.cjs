@@ -1868,7 +1868,7 @@ test('夜间设置、倒班和首页均为纯黑底，月历与节气插画使�
   }
 })
 
-test('首页标题至月历、月历至详情均只留 18pt，卡片横向留白与内部边距不变',()=>{
+test('首页两张卡片左右对齐，标题至月历、月历至详情均留 18pt，各自内边距不变',()=>{
   const read=monthPager('2026-12-23T01:00:00Z')
   const {v,r}=read()
   const body=all(v,'ScrollView')[0].props.children
@@ -1880,7 +1880,8 @@ test('首页标题至月历、月历至详情均只留 18pt，卡片横向留白
   for(const [node,side,top,bottom] of [[calendar,9,15,13],[details,16,16,16]]){
     assert(!('padding' in node.props))
     const outer=r.render(node), surface=outer.props.children, inner=surface.props.children
-    assert.deepEqual({...outer.props.padding},{horizontal:side})
+    assert.deepEqual({...outer.props.padding},{horizontal:9})
+    assert.equal(surface.props.frame.maxWidth,'infinity')
     assert.equal(surface.props.background.type,'RoundedRectangle')
     assert.equal(surface.props.padding,undefined)
     assert.deepEqual({...inner.props.padding},{horizontal:side,top,bottom})

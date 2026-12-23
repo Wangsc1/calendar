@@ -23,6 +23,7 @@ declare const AppEvents: {
 const CARD_SHADOW = { color: 'rgba(25, 45, 50, 0.045)', radius: 9, x: 0, y: 3 }
 
 const HOME_SECTION_GAP = 18
+const HOME_CARD_MARGIN = 9
 
 // 将横向外留白和卡片内边距分开。避免把 padding 作为自定义组件参数，
 // 由宿主再次作用于卡片外层；纵向间距只由首页 VStack 负责。
@@ -30,7 +31,7 @@ function Card({ contentInsets, children }: {
   contentInsets: { horizontal: number; top: number; bottom: number }
   children?: VirtualNode | VirtualNode[]
 }) {
-  return <VStack alignment="leading" spacing={0} padding={{ horizontal: contentInsets.horizontal }}>
+  return <VStack alignment="leading" spacing={0} padding={{ horizontal: HOME_CARD_MARGIN }}>
     <VStack alignment="leading" spacing={0} frame={{ maxWidth: 'infinity', alignment: 'leading' }}
       background={<RoundedRectangle cornerRadius={23} fill={card} />} shadow={CARD_SHADOW}>
       <VStack alignment="leading" spacing={0} padding={contentInsets}>{children}</VStack>

@@ -1,4 +1,4 @@
-import { cinnabar, faded, ink, jade, muted, rest, secondary, todayRed, widgetPaper, work } from './theme'
+import { cinnabar, faded, ink, jade, muted, rest, secondary, todayRed, widgetBadgePaper, work } from './theme'
 import { CivilDate, dayInfo, dateKey, layoutDates, weekOrder, WEEKDAY_NAMES, isWeekend, Appearance, MIN_YEAR, MAX_YEAR } from './calendar'
 import { HolidayResult, holidayOn } from './holidays'
 import { ShiftSettings, shiftOn } from './shifts'
@@ -22,9 +22,9 @@ function badge(d: CivilDate, holidays: HolidayResult[], x: number, y: number, se
   const day = holidayOn(d, holidays)
   if (!day) return ''
   const color = day.isOffDay ? rest.dark : work.dark
-  // 今日底形的右上角可能在角标下方，留一圈与卡片同色的净空，避免蓝橙字直接叠在红底上。
+  // 今日底形的右上角可能在角标下方，留一圈不透明的净空，避免蓝橙字直接叠在红底上。
   const dot = settings.holidayStyle === 'dot'
-  const backing = current ? `<circle cx="${x}" cy="${y - 3}" r="${dot ? 3.6 : 5.2}" fill="${widgetPaper.dark}"/>` : ''
+  const backing = current ? `<circle cx="${x}" cy="${y - 3}" r="${dot ? 3.6 : 5.2}" fill="${widgetBadgePaper.dark}"/>` : ''
   return backing + (dot
     ? `<circle data-role="holiday" cx="${x}" cy="${y - 3}" r="2.5" fill="${color}"/>`
     : text(x, y, day.isOffDay ? '休' : '班', 7.5, color, 700))
@@ -33,8 +33,8 @@ export type DateLabel = { x: number; y: number; size: number; text: string; colo
 export function renderCalendarSVG(today: CivilDate, holidays: HolidayResult[], mode: 'week' | 'month', settings: Appearance, width: number, height: number, dateLabels: DateLabel[], shifts?: ShiftSettings): string {
   const w = Math.max(110, width), h = Math.max(110, height), f = settings.fonts[mode]
   const days = layoutDates(today, mode, settings.weekStart)
-  const background = `<rect width="${w}" height="${h}" rx="16" fill="${widgetPaper.dark}"/>`
-  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${background}<g font-family="-apple-system, PingFang SC, Helvetica, sans-serif">`]
+  // 只画前景，避免不透明矩形遮住组件边缘到中心的连续渐变。
+  const out = [`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><g font-family="-apple-system, PingFang SC, Helvetica, sans-serif">`]
   if (days.some(d => d.year < MIN_YEAR || d.year > MAX_YEAR)) {
     out.push(text(w / 2, h / 2, '农历支持1901—2099年', fit(12, '农历支持1901—2099年', w - 12)))
   } else {
@@ -111,7 +111,7 @@ export function renderCalendarSVG(today: CivilDate, holidays: HolidayResult[], m
   return out.join('')
 }
 const LIGHT_COLORS: Record<string, string> = Object.fromEntries(
-  [widgetPaper, ink, secondary, faded, muted, jade, cinnabar, rest, work].map(c => [c.dark, c.light]),
+  [widgetBadgePaper, ink, secondary, faded, muted, jade, cinnabar, rest, work].map(c => [c.dark, c.light]),
 )
 export function nativeDayColor(dark: string) {
   return dark === '#ffffff' ? dark : { light: LIGHT_COLORS[dark] ?? dark, dark }

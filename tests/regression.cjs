@@ -421,8 +421,7 @@ test('桌面等待请求后读最新日期与设置，三种锁屏不依赖网�
     } = r.widget();
     assert.equal(o.reloadPolicy.date.toISOString(), '2027-02-01T16:01:00.000Z')
     if (['systemMedium', 'systemLarge'].includes(family)) {
-      assert.equal(v.props.widgetBackground.dark, '#000000')
-      assert.equal(v.props.widgetBackground.light, '#fffefa')
+      assertWidgetPaper(v)
       const svg = all(v, 'SVG')[0].props.code;
       for (const code of [svg.light, svg.dark]) {
         assert.match(code, family === 'systemLarge' ? /2027年2月/ : /2月1日 周一/);
@@ -1819,13 +1818,21 @@ test('七天预览按已保存起算日显示；仅改名不重排，调整顺�
   assert.equal(actual.anchorDate,'2026-12-23');assert.equal(s.shiftOn({year:2026,month:12,day:23},actual).name,'上夜')
 })
 
-test('小号今日日卡使用纯色，星期与班次同行，大日期旁保留法定休班',async()=>{
+function assertWidgetPaper(v){
+  assert.deepEqual(JSON.parse(JSON.stringify(v.props.widgetBackground)),{
+    light:'#fffefa',
+    dark:{gradient:[{color:'#363636',location:0},{color:'#000000',location:1}],
+      startPoint:{x:0,y:0},endPoint:{x:1,y:1}}
+  })
+}
+
+test('小号今日日卡使用浅色米白和深色 G51，星期与班次同行，大日期旁保留法定休班',async()=>{
   const r=runtime(),s=r.load('shifts.ts')
   r.setTime('2026-10-01T04:00:00Z')
   const cfg={...s.defaultShifts(),enabled:true,anchorDate:'2026-10-01',anchorIndex:0}
   cfg.shifts[0].name='调度白班';r.store.set(s.SHIFTS_KEY,cfg)
   r.load('widget.tsx');await tick();const v=r.widget().v
-  assert.equal(v.props.widgetBackground.light,'#fffefa');assert.equal(v.props.widgetBackground.dark,'#000000')
+  assertWidgetPaper(v)
   const rows=all(v,'HStack')
   assert.equal(all(rows[0],'Text')[0].props.children,'星期四')
   const badge=all(rows[0],vType(rows[0],'ShiftBadge'))[0]
@@ -1845,9 +1852,10 @@ test('中大号组件双栏标题与班次净空：三档屏宽、七种周首�
       const opts={...cal.defaultAppearance(),weekStart:start,todayShape,holidayStyle},labels=[]
       const code=w.renderCalendarSVG(date,holidays,mode,opts,width,height,labels,cfg),day=w.lightSVG(code)
       assert.equal(labels.length,mode==='month'?42:14)
-      assert.match(code, /<rect width="[^"]+" height="[^"]+" rx="16" fill="#000000"/)
-      assert.match(day, /<rect width="[^"]+" height="[^"]+" rx="16" fill="#fffefa"/)
-      for(const xml of [code,day]){
+      for(const [xml,backing] of [[code,'#000000'],[day,'#fffefa']]){
+        assert.match(xml,/^<svg [^>]+><g font-family=/)
+        assert(!xml.includes(`[object Object]`));assert(!xml.includes(`<rect width="${width}" height="${height}"`))
+        assert(xml.includes(`r="${holidayStyle==='dot'?3.6:5.2}" fill="${backing}"`))
         assert.match(xml,/text-anchor="start"[^>]+>2026年10月|text-anchor="start"[^>]+>10月1日 周四/)
         assert(xml.includes('text-anchor="end"'));assert(xml.includes(cal.dayInfo(date).footer))
         assert(!/NaN|undefined|<image\b/.test(xml))
@@ -1880,7 +1888,7 @@ test('夜间设置、倒班和首页均为纯黑底，月历使用中性灰卡�
     assert.match(code, /<circle [^>]*fill="#ffda99"/)
     assert([...code.matchAll(/<circle [^>]* r="([^"]+)"/g)].every(m=>Number(m[1])<4))
   }
-  for(const key of ['ink','secondary','muted','faded','paper','card','soft','rule','selection','widgetPaper']){
+  for(const key of ['ink','secondary','muted','faded','paper','card','soft','rule','selection','widgetBadgePaper']){
     const hex=theme[key].dark
     assert.equal(hex.slice(1,3),hex.slice(3,5));assert.equal(hex.slice(3,5),hex.slice(5,7))
   }

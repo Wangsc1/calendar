@@ -1748,7 +1748,7 @@ test('连续短滑支持慢停、无预测和轻甩；不足12pt、纵滑、回�
   }
 })
 
-test('首页继承系统外观，右上角仅保留设置齿轮；标题、印章和常驻今天均可用', () => {
+test('首页继承系统外观，右上角仅保留横向三点设置入口；标题、印章和常驻今天均可用', () => {
   const read=monthPager('2026-12-23T01:00:00Z')
   const first=read(), {r}=first
   const heading=all(first.v,'Text').filter(n=>n.props.font?.name==='SongtiSC-Bold')
@@ -1756,7 +1756,7 @@ test('首页继承系统外观，右上角仅保留设置齿轮；标题、印�
   assert(!('preferredColorScheme' in first.v.props))
   assert.equal(tools(first.v).type,'NavigationLink')
   assert.equal(all(tools(first.v),'Button').length,0)
-  assert.deepEqual(all(tools(first.v),'Image').map(n=>n.props.systemName),['gearshape'])
+  assert.deepEqual(all(tools(first.v),'Image').map(n=>n.props.systemName),['ellipsis'])
   assert.equal(r.render(settings(first.v)).props.navigationTitle,'日历设置')
   assert.equal(all(first.v,'ScrollView')[0].props.background.light,'#f4f3ee')
   assert.equal(all(first.v,'ScrollView')[0].props.background.dark,'#000000')

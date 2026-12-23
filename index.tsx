@@ -446,7 +446,7 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
           shiftEditor={shiftEditor} holidays={holidays}
           onRefreshHolidays={refreshHolidays}
           onClearHolidays={clearHolidays} />}>
-          <Image systemName="gearshape" />
+          <Image systemName="ellipsis" />
         </NavigationLink>,
       }}>
       <VStack alignment="leading" spacing={13} padding={{ leading: 13, trailing: 13, top: 4, bottom: 20 }}>

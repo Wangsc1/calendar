@@ -68,7 +68,6 @@ function runtime() {
       },
       useDismiss: () => () => {}
     },
-    useColorScheme: () => 'light',
     useState(initial) {
       const i = idx++,
         h = hooks;
@@ -1749,26 +1748,24 @@ test('连续短滑支持慢停、无预测和轻甩；不足12pt、纵滑、回�
   }
 })
 
-test('纯色首页切换外观不写设置、不重建日期页；标题、印章、齿轮和常驻今天均可用', () => {
-  for (const scheme of ['light', 'dark']) {
-    const read=monthPager('2026-12-23T01:00:00Z',true,r=>{r.api.useColorScheme=()=>scheme})
-    const first=read(), {r}=first
-    const heading=all(first.v,'Text').filter(n=>n.props.font?.name==='SongtiSC-Bold')
-    assert.deepEqual(heading.map(n=>n.props.children),['十二月','丙','午'])
-    assert.equal(first.v.props.preferredColorScheme,undefined)
-    assert.equal(all(tools(first.v),'Image')[0].props.systemName,'gearshape')
-    assert.equal(r.render(settings(first.v)).props.navigationTitle,'日历设置')
-    assert.equal(all(first.v,'ScrollView')[0].props.background.light,'#f4f3ee')
-    assert.equal(all(first.v,'ScrollView')[0].props.background.dark,'#000000')
-    button(tools(first.v),scheme==='light'?'moon.stars':'sun.max').action()
-    const after=read()
-    assert.equal(after.v.props.preferredColorScheme,scheme==='light'?'dark':'light')
-    assert.equal(after.current.children,first.current.children)
-    assert.equal(after.drag,first.drag)
-    button(after.v,'今天').action()
-    assert.equal(read().turn,0)
-    assert(!r.store.has('calendar.appearance.v2'));assert(!r.store.has('calendar.shifts.v1'))
-  }
+test('首页继承系统外观，右上角仅保留设置齿轮；标题、印章和常驻今天均可用', () => {
+  const read=monthPager('2026-12-23T01:00:00Z')
+  const first=read(), {r}=first
+  const heading=all(first.v,'Text').filter(n=>n.props.font?.name==='SongtiSC-Bold')
+  assert.deepEqual(heading.map(n=>n.props.children),['十二月','丙','午'])
+  assert(!('preferredColorScheme' in first.v.props))
+  assert.equal(tools(first.v).type,'NavigationLink')
+  assert.equal(all(tools(first.v),'Button').length,0)
+  assert.deepEqual(all(tools(first.v),'Image').map(n=>n.props.systemName),['gearshape'])
+  assert.equal(r.render(settings(first.v)).props.navigationTitle,'日历设置')
+  assert.equal(all(first.v,'ScrollView')[0].props.background.light,'#f4f3ee')
+  assert.equal(all(first.v,'ScrollView')[0].props.background.dark,'#000000')
+  button(first.v,'今天').action()
+  const after=read()
+  assert.equal(after.turn,0)
+  assert.equal(after.current.children,first.current.children)
+  assert.equal(after.drag,first.drag)
+  assert(!r.store.has('calendar.appearance.v2'));assert(!r.store.has('calendar.shifts.v1'))
 })
 
 test('选日节气卡按北京时间计算：冬至、跨年小寒、闰年和支持范围末端',()=>{

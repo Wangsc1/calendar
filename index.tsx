@@ -1,4 +1,4 @@
-import { Button, Capsule, Circle, DragGesture, GeometryReader, HStack, Image, Navigation, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, ScrollView, Spacer, Text, VStack, ZStack, useColorScheme, useEffect, useMemo, useState } from 'scripting'
+import { Button, Capsule, Circle, DragGesture, GeometryReader, HStack, Image, Navigation, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useMemo, useState } from 'scripting'
 import type { VirtualNode } from 'scripting'
 import { Appearance, CivilDate, WEEKDAY_NAMES, addDays, chinaToday, clampCalendarDate, dateKey, dayInfo, inCalendarRange, isWeekend, monthGrid, readAppearance, weekOrder } from './calendar'
 import { HolidayResult, holidayOn, holidayYears } from './holidays'
@@ -364,9 +364,6 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   initialSettings: Appearance; initialShifts: ShiftRead; initialEditor: ShiftEditor
 }) {
   const dismiss = Navigation.useDismiss()
-  const systemScheme = typeof useColorScheme === 'function' ? useColorScheme() : 'light'
-  const [override, setOverride] = useState<'light' | 'dark' | undefined>(undefined)
-  const dark = (override ?? systemScheme) === 'dark'
   const [today, setToday] = useState(chinaToday())
   const todayKey = dateKey(today), safeToday = clampCalendarDate(today)
   const [settings, setSettings] = useState(initialSettings)
@@ -439,20 +436,18 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   const selectedKey = dateKey(selected)
   const thisMonth = todayInfo && view.year === today.year && view.month === today.month
   const stamp = (thisMonth ? todayInfo : dayInfo(view)).footer.slice(0, 2)
-  const themeButton = <Button title="" systemImage={dark ? 'sun.max' : 'moon.stars'}
-    action={() => setOverride(dark ? 'light' : 'dark')} />
-  return <NavigationStack preferredColorScheme={override}>
+  return <NavigationStack>
     <ScrollView background={paper}
       toolbar={{
         cancellationAction: <Button title="" systemImage="xmark" action={dismiss} />,
-        topBarTrailing: [themeButton, <NavigationLink destination={<SettingsPage
+        topBarTrailing: <NavigationLink destination={<SettingsPage
           settings={settings} setSettings={setSettings}
           shiftState={shiftState} setShiftState={setShiftState}
           shiftEditor={shiftEditor} holidays={holidays}
           onRefreshHolidays={refreshHolidays}
           onClearHolidays={clearHolidays} />}>
           <Image systemName="gearshape" />
-        </NavigationLink>],
+        </NavigationLink>,
       }}>
       <VStack alignment="leading" spacing={13} padding={{ leading: 13, trailing: 13, top: 4, bottom: 20 }}>
         <HStack alignment="bottom" spacing={6} padding={{ leading: 7, trailing: 6, bottom: 3 }}>

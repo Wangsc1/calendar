@@ -443,8 +443,9 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   const thisMonth = todayInfo && view.year === today.year && view.month === today.month
   const stamp = (thisMonth ? todayInfo : dayInfo(view)).footer.slice(0, 2)
   return <NavigationStack>
-    {/* 只让底色延伸到上下安全区，滚动内容和工具栏按钮仍按系统安全区布局。 */}
+    {/* 背景覆盖上下安全区；滚动区域只延伸到底边，保留顶部和键盘避让。 */}
     <ScrollView navigationTitle="日历" navigationBarTitleDisplayMode="inline"
+      ignoresSafeArea={{ regions: 'container', edges: 'bottom' }}
       background={<Rectangle fill={paper} ignoresSafeArea={{ regions: 'container', edges: 'vertical' }} />}
       toolbarBackground={{ style: paper, bars: ['navigationBar'] }}
       toolbarBackgroundVisibility={{ visibility: 'visible', bars: ['navigationBar'] }}
@@ -459,7 +460,7 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
           <Image systemName="ellipsis" />
         </NavigationLink>,
       }}>
-      <VStack alignment="leading" spacing={HOME_SECTION_GAP} padding={{ leading: 13, trailing: 13, top: 4, bottom: 36 }}>
+      <VStack alignment="leading" spacing={HOME_SECTION_GAP} padding={{ leading: 13, trailing: 13, top: 4 }}>
         <HStack alignment="bottom" spacing={6} padding={{ leading: 7, trailing: 6 }}>
           <VStack alignment="leading" spacing={4} contentShape="rect" onTapGesture={jumpToday}>
             <HStack spacing={7}>

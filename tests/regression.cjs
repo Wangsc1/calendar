@@ -1890,7 +1890,7 @@ test('首页两张卡片左右对齐，标题至月历、月历至详情均留 1
 })
 
 
-test('首页导航栏及上下安全区共用动态底色，只有背景延伸，不改变内容与工具栏布局',()=>{
+test('首页导航栏与背景共用动态底色，滚动区域延伸到底边，保留顶部和键盘避让',()=>{
   const read=monthPager('2026-12-23T01:00:00Z')
   const check=({v})=>{
     const scroll=all(v,'ScrollView')[0].props, bg=scroll.background
@@ -1905,7 +1905,10 @@ test('首页导航栏及上下安全区共用动态底色，只有背景延伸�
     assert.equal(scroll.navigationBarTitleDisplayMode,'inline')
     assert.equal(scroll.toolbar.cancellationAction.props.systemImage,'xmark')
     assert.equal(tools(v).props.children.props.systemName,'ellipsis')
-    for(const node of [v.props,scroll,scroll.children.props]) assert.equal(node.ignoresSafeArea,undefined)
+    for(const node of [v.props,scroll.children.props]) assert.equal(node.ignoresSafeArea,undefined)
+    assert.deepEqual({...scroll.ignoresSafeArea},{regions:'container',edges:'bottom'})
+    assert.equal(scroll.children.props.padding.bottom??0,0)
+    assert.equal(scroll.safeAreaInset?.bottom,undefined)
     assert.equal(scroll.children.props.spacing,18)
   }
   const first=read();check(first)
@@ -1913,7 +1916,7 @@ test('首页导航栏及上下安全区共用动态底色，只有背景延伸�
 })
 
 
-test('日历设置和倒班设置的导航栏及上下安全区跟随首页主题，列表仍在安全区内滚动',()=>{
+test('日历设置和倒班设置跟随首页主题，列表延伸到底边，顶部和键盘避让不变',()=>{
   const {v,r}=monthPager('2026-12-23T01:00:00Z')()
   const home=all(v,'ScrollView')[0].props
   const options=r.render(settings(v)), shifts=shiftScreen(r)()
@@ -1923,7 +1926,8 @@ test('日历设置和倒班设置的导航栏及上下安全区跟随首页主�
     assert.equal(props.navigationTitle,title)
     assert.equal(props.navigationBarTitleDisplayMode,'inline')
     assert.equal(props.scrollContentBackground,'hidden')
-    assert.equal(props.ignoresSafeArea,undefined)
+    assert.deepEqual({...props.ignoresSafeArea},{regions:'container',edges:'bottom'})
+    assert.equal(props.safeAreaInset?.bottom,undefined)
     assert.equal(bg.type,'Rectangle')
     assert.deepEqual(bg.props.fill,home.background.props.fill)
     assert.deepEqual(bg.props.ignoresSafeArea,home.background.props.ignoresSafeArea)

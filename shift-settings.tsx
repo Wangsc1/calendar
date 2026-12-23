@@ -303,6 +303,7 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
       environments={mode ? { editMode: mode } : undefined}
       navigationTitle="倒班设置" navigationBarTitleDisplayMode="inline" listStyle="insetGroup"
       scrollContentBackground="hidden"
+      ignoresSafeArea={{ regions: 'container', edges: 'bottom' }}
       background={<Rectangle fill={paper} ignoresSafeArea={{ regions: 'container', edges: 'vertical' }} />}
       toolbarBackground={{ style: paper, bars: ['navigationBar'] }}
       toolbarBackgroundVisibility={{ visibility: 'visible', bars: ['navigationBar'] }}

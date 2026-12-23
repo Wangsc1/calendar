@@ -153,6 +153,7 @@ export function SettingsPage({
     : '拉取官方休班安排 · 2026年已核实内置'
   return <List navigationTitle="日历设置" navigationBarTitleDisplayMode="inline" listStyle="insetGroup"
       scrollContentBackground="hidden"
+      ignoresSafeArea={{ regions: 'container', edges: 'bottom' }}
       background={<Rectangle fill={paper} ignoresSafeArea={{ regions: 'container', edges: 'vertical' }} />}
       toolbarBackground={{ style: paper, bars: ['navigationBar'] }}
       toolbarBackgroundVisibility={{ visibility: 'visible', bars: ['navigationBar'] }}

@@ -3,7 +3,7 @@ import { chinaToday, layoutDates, nextChinaMidnight, dayInfo, MIN_YEAR, MAX_YEAR
 import { holidayOn, holidayYears, loadHoliday, localHoliday, scriptingHolidayIO } from './holidays'
 import { DateLabel, lightSVG, nativeDayColor, renderCalendarSVG } from './render'
 import { readShifts, shiftOn } from './shifts'
-import { card, cinnabar, ink, rest, restWash, secondary, work, workWash } from './theme'
+import { cinnabar, ink, rest, restWash, secondary, widgetPaper, work, workWash } from './theme'
 import { ShiftBadge } from './shift-badge'
 
 async function run() {
@@ -19,7 +19,7 @@ async function run() {
   const range = layoutDates(today, mode, settings.weekStart)
   const reload = { reloadPolicy: { policy: 'after' as const, date: nextChinaMidnight(now) } }
   if (range.some(d => d.year < MIN_YEAR || d.year > MAX_YEAR)) {
-    Widget.present(<Text widgetBackground={card}>农历支持1901—2099年；当前范围超出边界</Text>, reload)
+    Widget.present(<Text widgetBackground={widgetPaper}>农历支持1901—2099年；当前范围超出边界</Text>, reload)
     return
   }
   if (accessory) {
@@ -59,7 +59,7 @@ async function run() {
     // 班次在星期右侧，法定休班在大日期旁，不与班次共用一个位置。
     Widget.present(<VStack alignment="leading" spacing={0}
       padding={{ top: inset, bottom: inset, leading: inset, trailing: inset }}
-      frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'leading' }} widgetBackground={card}>
+      frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'leading' }} widgetBackground={widgetPaper}>
       <HStack spacing={4}>
         <Text font={side * .10} fontWeight="semibold" foregroundStyle={cinnabar} lineLimit={1} minScaleFactor={0.75}>
           {`星期${WEEKDAY_NAMES[i.weekday]}`}
@@ -90,7 +90,7 @@ async function run() {
   const labels: DateLabel[] = []
   const code = renderCalendarSVG(today, holidays, mode, settings, width, height, labels, shifts)
   // SVG坐标与ZStack同尺寸；文字基线换算为中心点（系统数字字形约0.35倍字号）。
-  Widget.present(<VStack frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }} widgetBackground={card}>
+  Widget.present(<VStack frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }} widgetBackground={widgetPaper}>
     <ZStack frame={{ width, height }}>
       <SVG code={{ light: lightSVG(code), dark: code }} resizable scaleToFit renderingMode="original" antialiased frame={{ width, height }} />
       {labels.map(l => <Text font={l.size} fontWeight={l.color === '#ffffff' ? 'semibold' : 'medium'} foregroundStyle={nativeDayColor(l.color)} lineLimit={1}

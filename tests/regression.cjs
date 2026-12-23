@@ -419,6 +419,8 @@ test('桌面等待请求后读最新日期与设置，三种锁屏不依赖网�
     } = r.widget();
     assert.equal(o.reloadPolicy.date.toISOString(), '2027-02-01T16:01:00.000Z')
     if (['systemMedium', 'systemLarge'].includes(family)) {
+      assert.equal(v.props.widgetBackground.dark, '#000000')
+      assert.equal(v.props.widgetBackground.light, '#fffefa')
       const svg = all(v, 'SVG')[0].props.code;
       for (const code of [svg.light, svg.dark]) {
         assert.match(code, family === 'systemLarge' ? /2027年2月/ : /2月1日 周一/);
@@ -586,7 +588,7 @@ function monthPager(time, animated = true, setup = () => {}) {
         if (layers.length === 2) {
           assert.notEqual(layers[0].props.key,layers[1].props.key)
           assert.equal(layers[1].props.background.light,'#fffefa')
-          assert.equal(layers[1].props.background.dark,'#192b39')
+          assert.equal(layers[1].props.background.dark,'#151515')
         }
         return { ...v.props, layers, children:layers.at(-1),
           offset: { x: v.props.offset.x + track.offset.x, y: 0 }, position: Math.round(v.props.offset.x / width) }
@@ -1031,7 +1033,7 @@ test('从过去年份或未来月份返回，预备页与滑动帧使用同一�
     assert.equal(incoming.offset.x, -Math.sign(step) * 350)
     assert.equal(incoming.children.props.key, '2026-12')
     assert.equal(incoming.children.props.background.light, '#fffefa')
-    assert.equal(incoming.children.props.background.dark, '#192b39')
+    assert.equal(incoming.children.props.background.dark, '#151515')
     const end = read()
     assert.equal(end.current.children, incoming.children)
     assert.equal(stage.current.children, before.current.children)
@@ -1757,7 +1759,7 @@ test('纯色首页切换外观不写设置、不重建日期页；标题、印�
     assert.equal(all(tools(first.v),'Image')[0].props.systemName,'gearshape')
     assert.equal(r.render(settings(first.v)).props.navigationTitle,'日历设置')
     assert.equal(all(first.v,'ScrollView')[0].props.background.light,'#f4f3ee')
-    assert.equal(all(first.v,'ScrollView')[0].props.background.dark,'#101e2a')
+    assert.equal(all(first.v,'ScrollView')[0].props.background.dark,'#000000')
     button(tools(first.v),scheme==='light'?'moon.stars':'sun.max').action()
     const after=read()
     assert.equal(after.v.props.preferredColorScheme,scheme==='light'?'dark':'light')
@@ -1812,7 +1814,7 @@ test('小号今日日卡使用纯色，星期与班次同行，大日期旁保�
   const cfg={...s.defaultShifts(),enabled:true,anchorDate:'2026-10-01',anchorIndex:0}
   cfg.shifts[0].name='调度白班';r.store.set(s.SHIFTS_KEY,cfg)
   r.load('widget.tsx');await tick();const v=r.widget().v
-  assert.equal(v.props.widgetBackground.light,'#fffefa');assert.equal(v.props.widgetBackground.dark,'#192b39')
+  assert.equal(v.props.widgetBackground.light,'#fffefa');assert.equal(v.props.widgetBackground.dark,'#000000')
   const rows=all(v,'HStack')
   assert.equal(all(rows[0],'Text')[0].props.children,'星期四')
   const badge=all(rows[0],vType(rows[0],'ShiftBadge'))[0]
@@ -1832,7 +1834,8 @@ test('中大号组件双栏标题与班次净空：三档屏宽、七种周首�
       const opts={...cal.defaultAppearance(),weekStart:start,todayShape,holidayStyle},labels=[]
       const code=w.renderCalendarSVG(date,holidays,mode,opts,width,height,labels,cfg),day=w.lightSVG(code)
       assert.equal(labels.length,mode==='month'?42:14)
-      assert(code.includes('fill="#192b39"'));assert(day.includes('fill="#fffefa"'))
+      assert.match(code, /<rect width="[^"]+" height="[^"]+" rx="16" fill="#000000"/)
+      assert.match(day, /<rect width="[^"]+" height="[^"]+" rx="16" fill="#fffefa"/)
       for(const xml of [code,day]){
         assert.match(xml,/text-anchor="start"[^>]+>2026年10月|text-anchor="start"[^>]+>10月1日 周四/)
         assert(xml.includes('text-anchor="end"'));assert(xml.includes(cal.dayInfo(date).footer))
@@ -1851,5 +1854,19 @@ test('中大号组件双栏标题与班次净空：三档屏宽、七种周首�
         }
       }
     }
+  }
+})
+
+test('夜间设置、倒班和首页均为纯黑底，月历与节气插画使用中性灰卡片',()=>{
+  const read=monthPager('2026-12-23T01:00:00Z'), first=read(), {r}=first
+  const theme=r.load('theme.ts')
+  assert.equal(r.render(settings(first.v)).props.background.dark,'#000000')
+  assert.equal(shiftScreen(r)().props.background.dark,'#000000')
+  assert.equal(first.current.children.props.background.dark,'#151515')
+  const svg=all(r.render(first.detail),'SVG')[0].props.code
+  assert(svg.dark.includes('fill="#151515"'));assert(svg.light.includes('fill="#fffefa"'))
+  for(const key of ['ink','secondary','muted','faded','paper','card','soft','rule','selection','widgetPaper']){
+    const hex=theme[key].dark
+    assert.equal(hex.slice(1,3),hex.slice(3,5));assert.equal(hex.slice(3,5),hex.slice(5,7))
   }
 })

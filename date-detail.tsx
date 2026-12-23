@@ -4,7 +4,7 @@ import { Solar } from './vendor/lunar'
 import { HolidayResult, holidayOn } from './holidays'
 import { ShiftSettings, shiftOn } from './shifts'
 import { ShiftBadge } from './shift-badge'
-import { card, cinnabar, greenWash, ink, jade, redWash, rest, restWash, rule, secondary, soft, song, work, workWash } from './theme'
+import { cinnabar, greenWash, ink, jade, redWash, rest, restWash, rule, secondary, soft, song, work, workWash } from './theme'
 
 function relativeDayLabel(from: CivilDate, to: CivilDate): string {
   const diff = dayDiff(from, to)
@@ -47,7 +47,7 @@ function sprig(month: number, dark: boolean) {
       return `<circle cx="${x + Math.sin(a)*r*.6}" cy="${y - Math.cos(a)*r*.6}" r="${r*.55}" fill="${color}"/>`
     }).join('') + `<circle cx="${x}" cy="${y}" r="1.2" fill="#ffda99"/>`
   }).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="78" viewBox="0 0 120 78"><circle cx="61" cy="42" r="34" fill="${dark ? card.dark : card.light}" opacity=".55"/><g fill="none" stroke="${branch}" stroke-linecap="round"><path d="M129 75L102 61 74 53 60 43 40 44 14 36" stroke-width="2.7"/><path d="M88 57L84 40 76 33 73 18M84 40L93 30 95 17M77 54L62 31 39 15M62 31l4-7M59 44L43 50 34 56M36 42L19 45M105 63L108 35M84 57L72 58" stroke-width="1.45"/></g>${leaves}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="78" viewBox="0 0 120 78"><g fill="none" stroke="${branch}" stroke-linecap="round"><path d="M129 75L102 61 74 53 60 43 40 44 14 36" stroke-width="2.7"/><path d="M88 57L84 40 76 33 73 18M84 40L93 30 95 17M77 54L62 31 39 15M62 31l4-7M59 44L43 50 34 56M36 42L19 45M105 63L108 35M84 57L72 58" stroke-width="1.45"/></g>${leaves}</svg>`
 }
 
 export function DateDetail({ today, selected, holidays, shifts }: {

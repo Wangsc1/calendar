@@ -1857,14 +1857,18 @@ test('中大号组件双栏标题与班次净空：三档屏宽、七种周首�
   }
 })
 
-test('夜间设置、倒班和首页均为纯黑底，月历与节气插画使用中性灰卡片',()=>{
+test('夜间设置、倒班和首页均为纯黑底，月历使用中性灰卡片，节气花枝无圆形底纹',()=>{
   const read=monthPager('2026-12-23T01:00:00Z'), first=read(), {r}=first
   const theme=r.load('theme.ts')
   assert.equal(r.render(settings(first.v)).props.background.props.fill.dark,'#000000')
   assert.equal(shiftScreen(r)().props.background.props.fill.dark,'#000000')
   assert.equal(first.current.children.props.background.dark,'#151515')
   const svg=all(r.render(first.detail),'SVG')[0].props.code
-  assert(svg.dark.includes('fill="#151515"'));assert(svg.light.includes('fill="#fffefa"'))
+  for(const code of [svg.light,svg.dark]){
+    assert.match(code, /<svg [^>]+><g fill="none" stroke=/)
+    assert.match(code, /<circle [^>]*fill="#ffda99"/)
+    assert([...code.matchAll(/<circle [^>]* r="([^"]+)"/g)].every(m=>Number(m[1])<4))
+  }
   for(const key of ['ink','secondary','muted','faded','paper','card','soft','rule','selection','widgetPaper']){
     const hex=theme[key].dark
     assert.equal(hex.slice(1,3),hex.slice(3,5));assert.equal(hex.slice(3,5),hex.slice(5,7))

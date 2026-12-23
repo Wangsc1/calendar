@@ -22,14 +22,19 @@ declare const AppEvents: {
 
 const CARD_SHADOW = { color: 'rgba(25, 45, 50, 0.045)', radius: 9, x: 0, y: 3 }
 
-function Card({ padding = 16, children }: {
-  padding?: number | { top?: number; bottom?: number; leading?: number; trailing?: number }
+const HOME_SECTION_GAP = 18
+
+// 将横向外留白和卡片内边距分开。避免把 padding 作为自定义组件参数，
+// 由宿主再次作用于卡片外层；纵向间距只由首页 VStack 负责。
+function Card({ contentInsets, children }: {
+  contentInsets: { horizontal: number; top: number; bottom: number }
   children?: VirtualNode | VirtualNode[]
 }) {
-  return <VStack alignment="leading" spacing={0} padding={padding} frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-    background={<RoundedRectangle cornerRadius={23} fill={card} />}
-    shadow={CARD_SHADOW}>
-    {children}
+  return <VStack alignment="leading" spacing={0} padding={{ horizontal: contentInsets.horizontal }}>
+    <VStack alignment="leading" spacing={0} frame={{ maxWidth: 'infinity', alignment: 'leading' }}
+      background={<RoundedRectangle cornerRadius={23} fill={card} />} shadow={CARD_SHADOW}>
+      <VStack alignment="leading" spacing={0} padding={contentInsets}>{children}</VStack>
+    </VStack>
   </VStack>
 }
 function msUntilNextChinaDay(now = new Date()): number {
@@ -449,8 +454,8 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
           <Image systemName="ellipsis" />
         </NavigationLink>,
       }}>
-      <VStack alignment="leading" spacing={13} padding={{ leading: 13, trailing: 13, top: 4, bottom: 20 }}>
-        <HStack alignment="bottom" spacing={6} padding={{ leading: 7, trailing: 6, bottom: 3 }}>
+      <VStack alignment="leading" spacing={HOME_SECTION_GAP} padding={{ leading: 13, trailing: 13, top: 4, bottom: 36 }}>
+        <HStack alignment="bottom" spacing={6} padding={{ leading: 7, trailing: 6 }}>
           <VStack alignment="leading" spacing={4} contentShape="rect" onTapGesture={jumpToday}>
             <HStack spacing={7}>
               <Text font={15} fontWeight="semibold" foregroundStyle={ink} monospacedDigit>{`${view.year}年`}</Text>
@@ -485,11 +490,11 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
             </Button>
           </HStack>
         </HStack>
-        <Card padding={{ top: 15, bottom: 13, leading: 9, trailing: 9 }}>
+        <Card contentInsets={{ horizontal: 9, top: 15, bottom: 13 }}>
           <MonthBody pager={pager} days={days} today={todayKey} selected={selectedKey}
             holidays={holidays} settings={settings} shifts={shiftState.config} />
         </Card>
-        <Card padding={16}>
+        <Card contentInsets={{ horizontal: 16, top: 16, bottom: 16 }}>
           <DateDetail today={today} selected={selected} holidays={holidays} shifts={shiftState.config} />
         </Card>
       </VStack>

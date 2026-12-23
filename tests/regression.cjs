@@ -1867,3 +1867,23 @@ test('夜间设置、倒班和首页均为纯黑底，月历与节气插画使�
     assert.equal(hex.slice(1,3),hex.slice(3,5));assert.equal(hex.slice(3,5),hex.slice(5,7))
   }
 })
+
+test('首页标题至月历、月历至详情均只留 18pt，卡片横向留白与内部边距不变',()=>{
+  const read=monthPager('2026-12-23T01:00:00Z')
+  const {v,r}=read()
+  const body=all(v,'ScrollView')[0].props.children
+  const [header,calendar,details]=body.props.children
+  assert.equal(body.props.spacing,18)
+  assert.equal(header.props.padding.bottom??0,0)
+  assert.equal(body.props.padding.leading,13)
+  assert.equal(body.props.padding.trailing,13)
+  for(const [node,side,top,bottom] of [[calendar,9,15,13],[details,16,16,16]]){
+    assert(!('padding' in node.props))
+    const outer=r.render(node), surface=outer.props.children, inner=surface.props.children
+    assert.deepEqual({...outer.props.padding},{horizontal:side})
+    assert.equal(surface.props.background.type,'RoundedRectangle')
+    assert.equal(surface.props.padding,undefined)
+    assert.deepEqual({...inner.props.padding},{horizontal:side,top,bottom})
+    assert.equal(inner.props.children,node.props.children)
+  }
+})

@@ -1901,6 +1901,8 @@ test('首页导航栏及上下安全区共用动态底色，只有背景延伸�
     assert.deepEqual([...scroll.toolbarBackground.bars],['navigationBar'])
     assert.deepEqual([...scroll.toolbarBackgroundVisibility.bars],['navigationBar'])
     assert.equal(scroll.toolbarBackgroundVisibility.visibility,'visible')
+    assert.equal(scroll.navigationTitle,'日历')
+    assert.equal(scroll.navigationBarTitleDisplayMode,'inline')
     assert.equal(scroll.toolbar.cancellationAction.props.systemImage,'xmark')
     assert.equal(tools(v).props.children.props.systemName,'ellipsis')
     for(const node of [v.props,scroll,scroll.children.props]) assert.equal(node.ignoresSafeArea,undefined)

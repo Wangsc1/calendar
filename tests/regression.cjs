@@ -1857,8 +1857,8 @@ test('中大号组件双栏标题与班次净空：三档屏宽、七种周首�
 test('夜间设置、倒班和首页均为纯黑底，月历与节气插画使用中性灰卡片',()=>{
   const read=monthPager('2026-12-23T01:00:00Z'), first=read(), {r}=first
   const theme=r.load('theme.ts')
-  assert.equal(r.render(settings(first.v)).props.background.dark,'#000000')
-  assert.equal(shiftScreen(r)().props.background.dark,'#000000')
+  assert.equal(r.render(settings(first.v)).props.background.props.fill.dark,'#000000')
+  assert.equal(shiftScreen(r)().props.background.props.fill.dark,'#000000')
   assert.equal(first.current.children.props.background.dark,'#151515')
   const svg=all(r.render(first.detail),'SVG')[0].props.code
   assert(svg.dark.includes('fill="#151515"'));assert(svg.light.includes('fill="#fffefa"'))
@@ -1910,4 +1910,24 @@ test('首页导航栏及上下安全区共用动态底色，只有背景延伸�
   }
   const first=read();check(first)
   first.drag.onEnded(motion(-36));check(read())
+})
+
+
+test('日历设置和倒班设置的导航栏及上下安全区跟随首页主题，列表仍在安全区内滚动',()=>{
+  const {v,r}=monthPager('2026-12-23T01:00:00Z')()
+  const home=all(v,'ScrollView')[0].props
+  const options=r.render(settings(v)), shifts=shiftScreen(r)()
+  for(const [page,title] of [[options,'日历设置'],[shifts,'倒班设置']]){
+    const props=page.props, bg=props.background
+    assert.equal(page.type,'List')
+    assert.equal(props.navigationTitle,title)
+    assert.equal(props.navigationBarTitleDisplayMode,'inline')
+    assert.equal(props.scrollContentBackground,'hidden')
+    assert.equal(props.ignoresSafeArea,undefined)
+    assert.equal(bg.type,'Rectangle')
+    assert.deepEqual(bg.props.fill,home.background.props.fill)
+    assert.deepEqual(bg.props.ignoresSafeArea,home.background.props.ignoresSafeArea)
+    assert.deepEqual(props.toolbarBackground,home.toolbarBackground)
+    assert.deepEqual(props.toolbarBackgroundVisibility,home.toolbarBackgroundVisibility)
+  }
 })

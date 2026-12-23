@@ -302,7 +302,10 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
     return <List
       environments={mode ? { editMode: mode } : undefined}
       navigationTitle="倒班设置" navigationBarTitleDisplayMode="inline" listStyle="insetGroup"
-      scrollContentBackground="hidden" background={paper}
+      scrollContentBackground="hidden"
+      background={<Rectangle fill={paper} ignoresSafeArea={{ regions: 'container', edges: 'vertical' }} />}
+      toolbarBackground={{ style: paper, bars: ['navigationBar'] }}
+      toolbarBackgroundVisibility={{ visibility: 'visible', bars: ['navigationBar'] }}
       onAppear={() => { editor.visible = true; setDraft(editor.draft); setNotice(editor.saved.error || '') }}
       onDisappear={() => { if (!sorting.isolated) leave() }}
       // 弹窗绑定在页面 List 上，班次行不再插入内联色板。

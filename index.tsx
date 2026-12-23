@@ -1,17 +1,16 @@
-import { Button, Capsule, Circle, DragGesture, GeometryReader, HStack, Image, Navigation, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useMemo, useState } from 'scripting'
+import { Button, Capsule, DragGesture, GeometryReader, HStack, Image, Navigation, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useMemo, useState } from 'scripting'
 import type { VirtualNode } from 'scripting'
-import { Appearance, CivilDate, WEEKDAY_NAMES, addDays, appearanceForEdit, chinaToday, clampCalendarDate, dateKey, dayInfo, inCalendarRange, isWeekend, monthGrid, readAppearance, weekOrder } from './calendar'
+import { Appearance, CivilDate, WEEKDAY_NAMES, addDays, appearanceForEdit, chinaToday, clampCalendarDate, dateKey, dayInfo, inCalendarRange, monthGrid, readAppearance, weekOrder } from './calendar'
 import { HolidayResult, holidayOn, holidayYears } from './holidays'
 import { useHomeHolidays } from './home-holidays'
 import { requestWidgetRefresh } from './widget-refresh'
 import { DateDetail } from './date-detail'
 import { SettingsPage } from './settings'
-import { ShiftRead, ShiftSettings, readShifts, shiftOn } from './shifts'
-import { card, cinnabar, faded, ink, jade, monthNames, muted, paper, rest, rule, secondary, selection, song, todayRed, work } from './theme'
+import { ShiftRead, ShiftSettings, readShifts } from './shifts'
+import { card, cinnabar, ink, monthNames, paper, rule, secondary, selection, song } from './theme'
 import { ShiftEditor, createShiftEditor, refreshShiftEditor } from './shift-editor'
-import { CALENDAR_TODAY_CORNER } from './calendar-geometry'
+import { DayCell, weekdayRow } from './calendar-day'
 import { HOME_CELL_HEIGHT, homeCellLayout } from './home-cell-layout'
-import { shiftLabelFont, shiftPaint } from './shift-style'
 
 declare const AppEvents: {
   scenePhase?: {
@@ -149,50 +148,6 @@ function useNearbyDays(view: CivilDate, weekStart: number) {
     let timer = setTimeout(warm, 240)
     return () => clearTimeout(timer)
   }, [view.year, view.month, weekStart])
-}
-function DayCell({ g, d, month, today, selected, holidays, settings, shifts, onSelect }: {
-  g: ReturnType<typeof homeCellLayout>; d: CivilDate; month: number; today: string; selected: string; holidays: HolidayResult[]; settings: Appearance; shifts: ShiftSettings; onSelect: (d: CivilDate) => void
-}) {
-  if (!inCalendarRange(d)) {
-    return <ZStack frame={{ width: g.width, height: g.height }} opacity={0.35}>
-      <Text font={18} fontWeight="semibold" foregroundStyle="label" lineLimit={1}
-        frame={{ width: g.width, height: 22 }} position={{ x: g.x, y: g.dateCenterY }}>{String(d.day)}</Text>
-    </ZStack>
-  }
-  const info = dayInfo(d), isToday = info.key === today, isSelected = info.key === selected && !isToday
-  const outside = d.month !== month, mark = holidayOn(d, holidays), shift = shiftOn(d, shifts)
-  const color = isToday ? 'white' : isSelected ? ink : outside ? faded : isWeekend(info.weekday) ? secondary : ink
-  const lunarColor = isToday || isSelected ? color : info.festivals.length ? cinnabar : outside ? faded : info.term ? jade : muted
-  const label = isToday ? info.lunarLabel : info.label
-  const markColor = mark?.isOffDay ? rest : work
-  const todayFrame = { width: g.todayDiameter, height: g.todayDiameter }
-  const todayPosition = { x: g.x, y: g.todayCenterY }
-  const light = shift ? shiftPaint(shift, 'light') : null, dark = shift ? shiftPaint(shift, 'dark') : null
-  return <ZStack frame={{ width: g.width, height: g.height }}
-    contentShape="rect" onTapGesture={() => onSelect(d)}>
-    {/* 今日与非今日选择共用同一几何底形，避免整格background把灰圈中心移向班次。 */}
-    {isToday || isSelected ? settings.todayShape === 'circle'
-      ? <Circle fill={isToday ? todayRed : selection} frame={todayFrame} position={todayPosition} />
-      : <RoundedRectangle cornerRadius={CALENDAR_TODAY_CORNER}
-          fill={isToday ? todayRed : selection} frame={todayFrame} position={todayPosition} /> : null}
-    <Text font={18} fontWeight={isToday || isSelected ? 'semibold' : 'medium'} foregroundStyle={color} lineLimit={1}
-      frame={{ width: g.width, height: 22 }} position={{ x: g.x, y: g.dateCenterY }}>{String(d.day)}</Text>
-    <Text font={10} fontWeight="medium" foregroundStyle={lunarColor} lineLimit={1} minScaleFactor={0.6}
-      frame={{ width: Math.max(0, g.width - 6), height: 12 }} position={{ x: g.x, y: g.lunarCenterY }}>{label}</Text>
-    {/* 休/班保持在公历数字右上角相对位置，并在窄屏格宽下自动钳制防止越出格右缘。 */}
-    {mark && (isToday || isSelected) ? <Circle fill={card}
-      frame={settings.holidayStyle === 'dot' ? { width: 9, height: 9 } : { width: 12, height: 12 }}
-      position={{ x: g.holidayX, y: g.holidayY }} /> : null}
-    {mark ? <Text font={9} fontWeight="bold" foregroundStyle={markColor} lineLimit={1} fixedSize
-      position={{ x: g.holidayX, y: g.holidayY }}>{settings.holidayStyle === 'dot' ? '●' : mark.isOffDay ? '休' : '班'}</Text> : null}
-    {/* 背景本身明确col−10，不依赖Text intrinsic宽或frame/background修饰器执行顺序。 */}
-    {shift && light && dark ? <RoundedRectangle cornerRadius={3} fill={{ light: light.background, dark: dark.background }}
-        frame={{ width: g.shiftWidth, height: g.shiftHeight }} position={{ x: g.x, y: g.shiftCenterY }} /> : null}
-    {shift && light && dark ? <Text font={shiftLabelFont(shift.name, 9, g.shiftWidth, g.shiftHeight)} fontWeight="medium" lineLimit={1} minScaleFactor={0.6}
-        foregroundStyle={{ light: light.foreground, dark: dark.foreground }}
-        frame={{ width: Math.max(0, g.shiftWidth - 6), height: g.shiftHeight - 2 }} position={{ x: g.x, y: g.shiftCenterY }}>{shift.name}</Text>
-    : null}
-  </ZStack>
 }
 type SwipeEnd = {
   time?: number
@@ -359,10 +314,7 @@ function MonthBody({ pager, days, today, selected, holidays, settings, shifts }:
       gate.visible = true
       if (gate.active && generation !== gate.generation) rebind(gate.generation)
     }} onDisappear={() => { gate.visible = false; interrupt() }}>
-    <HStack spacing={0}>
-      {weekOrder(settings.weekStart).map(day => <Text font={13} fontWeight="medium" frame={{ maxWidth: 'infinity' }}
-        foregroundStyle={isWeekend(day) ? jade : secondary}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
-    </HStack>
+    {weekdayRow(weekOrder(settings.weekStart))}
     <Rectangle fill={rule} frame={{ maxWidth: 'infinity', height: 0.5 }} />
     <VStack spacing={0} frame={{ maxWidth: 'infinity', height: GRID_HEIGHT }}>
       <GeometryReader>{proxy => grid(proxy.size.width)}</GeometryReader>

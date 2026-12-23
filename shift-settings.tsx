@@ -1,9 +1,12 @@
-import { Button, Capsule, Circle, EditButton, EnvironmentValuesReader, ForEach, HStack, Image, List, Rectangle, RoundedRectangle, Toggle, ScrollView, Section, Spacer, Text, TextField, VStack, ZStack, useMemo, useObservable, useState } from 'scripting'
+import { Button, Capsule, Circle, EditButton, EnvironmentValuesReader, ForEach, GeometryReader, HStack, Image, List, Rectangle, RoundedRectangle, Toggle, ScrollView, Section, Spacer, Text, TextField, VStack, ZStack, useMemo, useObservable, useState } from 'scripting'
 import type { Observable, VirtualNode } from 'scripting'
-import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS, readShifts, shiftOn, shiftsReady } from './shifts'
+import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS, readShifts, shiftsReady } from './shifts'
 import { requestWidgetRefresh } from './widget-refresh'
-import { addDays, chinaToday, weekday, WEEKDAY_NAMES } from './calendar'
-import { card, cinnabar, ink, jade, paper, secondary, soft } from './theme'
+import { Appearance, addDays, chinaToday, dateKey, weekday } from './calendar'
+import { DayCell, weekdayRow } from './calendar-day'
+import { HOME_CELL_HEIGHT, homeCellLayout } from './home-cell-layout'
+import { HolidayResult, holidayYears, localHoliday, scriptingHolidayIO } from './holidays'
+import { card, ink, jade, paper, rule, secondary, soft } from './theme'
 import { ShiftBadge } from './shift-badge'
 import { ShiftEditor, createShiftEditor, refreshShiftEditor, allocateShiftId, commitShiftEditor, orderedShiftDraft, shiftPreview } from './shift-editor'
 
@@ -30,7 +33,8 @@ function ShiftColorSheet({ shift, onSelect, onClose }: {
 }) {
   return <VStack alignment="leading" spacing={14} padding={{ top: 18, bottom: 16, leading: 16, trailing: 16 }}
     frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'leading' }}
-    background={paper}
+    presentationBackground={paper}
+    background={<Rectangle fill={paper} ignoresSafeArea={{ regions: 'container', edges: 'vertical' }} />}
     presentationDetents={[380, 'medium']}
     presentationDragIndicator="visible">
     <HStack spacing={10} frame={{ maxWidth: 'infinity' }}>
@@ -82,19 +86,30 @@ function ShiftAppearance({ shift, onChanged, onOpenPalette, locked }: {
   </HStack>
 }
 
-function RosterWeek({ previous, draft, startOnSave }: { previous: ShiftSettings; draft: ShiftSettings; startOnSave: boolean }) {
-  const today = chinaToday()
+type RosterCalendar = { settings: Appearance; holidays: HolidayResult[] }
+function RosterWeek({ previous, draft, startOnSave, settings, holidays }: RosterCalendar & {
+  previous: ShiftSettings; draft: ShiftSettings; startOnSave: boolean
+}) {
+  const today = chinaToday(), todayKey = dateKey(today)
   const preview = shiftPreview(previous, draft, today, startOnSave)
-  return <HStack spacing={3} padding={{ top: 4, bottom: 5 }}>
-    {Array.from({ length: 7 }, (_, i) => {
-      const date = addDays(today, i), shift = shiftOn(date, preview)
-      return <VStack spacing={4} frame={{ maxWidth: 'infinity' }}>
-        <Text font={11} foregroundStyle={secondary} lineLimit={1}>{i ? `周${WEEKDAY_NAMES[weekday(date)]}` : '今天'}</Text>
-        <Text font={15} fontWeight="semibold" foregroundStyle={i ? ink : cinnabar}>{String(date.day)}</Text>
-        {shift ? <ShiftBadge shift={shift} font={10} height={18} /> : <Text font={10} foregroundStyle={secondary}>—</Text>}
-      </VStack>
-    })}
-  </HStack>
+  const dates = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(today, i)), [todayKey])
+  // 首页可能正在浏览其他年份。只补预览需要的本地记录，不为编辑和选色发请求。
+  const marks = useMemo(() => holidayYears(dates).map(year =>
+    holidays.find(item => item.data?.year === year) ?? localHoliday(year, scriptingHolidayIO)
+  ), [dates, holidays])
+  return <VStack spacing={6} padding={{ top: 4, bottom: 5 }}>
+    {weekdayRow(dates.map(weekday))}
+    <Rectangle fill={rule} frame={{ maxWidth: 'infinity', height: 0.5 }} />
+    <VStack spacing={0} frame={{ maxWidth: 'infinity', height: HOME_CELL_HEIGHT }}>
+      <GeometryReader>{proxy => {
+        const g = homeCellLayout(proxy.size.width / 7)
+        return <HStack spacing={0}>
+          {dates.map(d => <DayCell g={g} d={d} month={today.month} today={todayKey}
+            holidays={marks} settings={settings} shifts={preview} />)}
+        </HStack>
+      }}</GeometryReader>
+    </VStack>
+  </VStack>
 }
 
 // EditMode是宿主全局，不从scripting导入以免遮蔽它；旧宿主保留真正EditButton。
@@ -146,7 +161,9 @@ function SortList({ render }: SortListProps) {
 
 type DeleteRequest = { shift: Shift; handled: boolean }
 
-export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; onSaved: (value: ShiftRead) => void }) {
+export function ShiftSettingsPage({ editor, onSaved, settings, holidays }: RosterCalendar & {
+  editor: ShiftEditor; onSaved: (value: ShiftRead) => void
+}) {
   // 每个页面有独立身份，退出、载入新基线或重建后旧输入不再能改动同一个编辑器。
   const [owner] = useState({})
   const token = editor.token
@@ -367,7 +384,8 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
           listRowBackground={<Rectangle fill={card} />}
           onChanged={(enabled: boolean) => setDraft({ ...editor.draft, enabled })} />
         {draft.enabled ? <VStack listRowBackground={<Rectangle fill={card} />}>
-          <RosterWeek previous={editor.saved.config} draft={draft} startOnSave={editor.startOnSave} />
+          <RosterWeek previous={editor.saved.config} draft={draft} startOnSave={editor.startOnSave}
+            settings={settings} holidays={holidays} />
         </VStack> : null}
         {draft.enabled && !shiftsReady(shiftPreview(editor.saved.config, draft, chinaToday(), editor.startOnSave)) ? <VStack alignment="leading" spacing={6}>
           <Text font={13} foregroundStyle={secondary}>旧排班缺少起算信息。确认后，返回保存时从当天第一班开始循环。</Text>

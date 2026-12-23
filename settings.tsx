@@ -203,7 +203,8 @@ export function SettingsPage({
             <Text tag="text">文字</Text><Text tag="dot">圆点</Text>
           </Picker>
         </HStack>
-        <NavigationLink listRowBackground={<Rectangle fill={card} />} destination={<ShiftSettingsPage editor={shiftEditor} onSaved={setShiftState} />}>
+        <NavigationLink listRowBackground={<Rectangle fill={card} />} destination={<ShiftSettingsPage
+          editor={shiftEditor} onSaved={setShiftState} settings={settings} holidays={holidays} />}>
           <SettingIconRow
             icon="clock.arrow.circlepath"
             title="倒班设置"

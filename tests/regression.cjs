@@ -1786,6 +1786,18 @@ test('选日节气卡按北京时间计算：冬至、跨年小寒、闰年和�
   assert.equal(seasonFor({year:2099,month:12,day:31}),null)
 })
 
+function rosterPreview(r,list,width=330){
+  const week=r.render(all(list,vType(list,'RosterWeek'))[0])
+  const readers=all(week,'GeometryReader')
+  assert.equal(readers.length,1)
+  const row=readers[0].props.children({size:{width,height:56}})
+  const cells=all(row,vType(row,'DayCell'))
+  assert.equal(cells.length,7)
+  const rendered=cells.map(cell=>r.render(cell))
+  const names=rendered.map(v=>all(v,'Text').find(t=>t.props.position?.y===48.5)?.props.children)
+  return {week,cells,rendered,names}
+}
+
 test('七天预览按已保存起算日显示；仅改名不重排，调整顺序立即预览，返回才写入',()=>{
   const r=runtime(),s=r.load('shifts.ts')
   r.setTime('2026-12-23T01:00:00Z')
@@ -1793,8 +1805,7 @@ test('七天预览按已保存起算日显示；仅改名不重排，调整顺�
   r.store.set(s.SHIFTS_KEY,saved)
   const draw=shiftScreen(r)
   function names(){
-    const list=draw(),node=all(list,vType(list,'RosterWeek'))[0],week=r.render(node)
-    return all(week,vType(week,'ShiftBadge')).map(n=>n.props.shift.name)
+    return rosterPreview(r,draw()).names
   }
   assert.deepEqual(names(),['下夜','休息','白班','上夜','下夜','休息','白班'])
   const row=all(draw(),'ForEach')[0].props.itemBuilder(2)
@@ -2008,8 +2019,8 @@ test('旧排班缺起算日、位置或两者均缺时提示待设置；明确�
     const a=openRoster(r);a().props.onDisappear();assert.equal(r.store.get(k),old)
     const b=openRoster(r),start=all(b(),'Button').find(x=>x.props.title==='从今天开始循环')
     if(ready){assert(!start);continue}
-    start.props.action();const list=b(),week=r.render(all(list,vType(list,'RosterWeek'))[0])
-    assert.equal(all(week,vType(week,'ShiftBadge'))[0].props.shift.name,'白班')
+    start.props.action();const list=b()
+    assert.equal(rosterPreview(r,list).names[0],'白班')
     assert.equal(r.store.get(k),old);r.wake();b().props.onDisappear()
     const cfg=s.readShifts().config;assert(s.shiftsReady(cfg));assert.equal(cfg.anchorDate,'2026-12-14');assert.equal(cfg.anchorIndex,0)
   }
@@ -2109,4 +2120,60 @@ test('首页唤醒不以旧缓存覆盖未落盘的结果；跨窗口明确清�
   assert.equal(current().data.days[0].name,'旧安排');await tick();r.finish('新安排');await tick()
   r.wake();assert.equal(current().data.days[0].name,'新安排');assert.equal(current().status,'unsaved')
   r.store.delete(k);r.store.delete(k+'.attempt');r.wake();assert.equal(current(),undefined)
+})
+
+test('倒班七天预览与主页共用星期和日期格：不同宽度、四字班名、圆方底形、休班文字与圆点',()=>{
+  for(const todayShape of ['circle','square'])for(const holidayStyle of ['text','dot']){
+    const read=monthPager('2026-10-04T03:00:00Z',true,r=>{
+      const cfg=enabledRoster(r);cfg.shifts[0].name='调度白班';cfg.shifts[1].style='transparent'
+      r.store.set('calendar.shifts.v1',cfg)
+      r.store.set('calendar.appearance.v2',{weekStart:2,todayShape,holidayStyle})
+    })
+    const {r}=read(),draw=openRoster(r)
+    for(const width of [250,330,358]){
+      const home=read(width),preview=rosterPreview(r,draw(),width)
+      const headers=all(preview.week,'Text')
+      assert.deepEqual(headers.map(n=>n.props.children),['周日','周一','周二','周三','周四','周五','周六'])
+      for(const h of headers)assert.deepEqual(h.props,all(home.region,'Text').find(n=>n.props.children===h.props.children).props)
+      assert(preview.names.includes('调度白班'))
+      for(const [i,cell] of preview.cells.entries()){
+        const original=home.cells.find(n=>n.props.d.month===10&&n.props.d.day===4+i)
+        assert.equal(cell.type,original.type)
+        const sample=preview.rendered[i],actual=r.render(original)
+        assert(!sample.props.onTapGesture);assert(actual.props.onTapGesture)
+        assert.deepEqual(sample.props.frame,actual.props.frame)
+        assert.deepEqual(sample.props.children,actual.props.children)
+        const g=cell.props.g
+        assert.equal(g.width,width/7);assert(g.shiftCenterY-g.shiftHeight/2-g.todayCenterY-g.todayDiameter/2>=4)
+      }
+      assert(all(preview.rendered[0],'Text').some(t=>t.props.children===(holidayStyle==='text'?'休':'●')))
+      assert(all(preview.rendered[6],'Text').some(t=>t.props.children===(holidayStyle==='text'?'班':'●')))
+    }
+  }
+})
+
+test('七天预览跨年使用本地假日，切换色板立即改草稿；弹窗底边随主题，关闭前后不提前保存',async()=>{
+  const r=runtime(),k='calendar.shifts.v1',cfg=enabledRoster(r)
+  cfg.anchorDate='2026-12-29';r.store.set(k,cfg);r.setTime('2026-12-29T04:00:00Z')
+  r.load('index.tsx');const v=r.home();await tick();const count=r.pending.length
+  // 首页正在浏览其他年份时，预览要能读取本地新增的年份，不能主动触发联网。
+  r.store.set(key(2027),{at:Date.parse('2026-12-29T04:00:00Z'),data:data(2027,'元旦')})
+  const draw=openRoster(r),first=rosterPreview(r,draw())
+  assert.deepEqual(first.cells.map(n=>n.props.d.day),[29,30,31,1,2,3,4])
+  assert(all(first.rendered[3],'Text').some(t=>t.props.children==='元旦'))
+  assert(all(first.rendered[3],'Text').some(t=>t.props.children==='休'))
+  const fill=sample=>all(sample.rendered[0],'RoundedRectangle').find(n=>n.props.position.y===48.5).props.fill
+  const row=all(draw(),'ForEach')[0].props.itemBuilder(0)
+  button(r.render(row.props.children.at(-1)),'chevron.down').action()
+  const panel=draw().props.sheet,sheet=r.render(panel.content)
+  assert.deepEqual({...sheet.props.presentationBackground},{light:'#f4f3ee',dark:'#000000'})
+  assert.equal(sheet.props.background.props.fill,sheet.props.presentationBackground)
+  assert.deepEqual({...sheet.props.background.props.ignoresSafeArea},{regions:'container',edges:'vertical'})
+  assert.equal(sheet.props.ignoresSafeArea,undefined)
+  const paints=all(sheet,vType(sheet,'ColorSwatch'));assert.equal(paints.length,38)
+  r.render(paints[0]).props.action();assert.notDeepEqual(fill(rosterPreview(r,draw())),fill(first))
+  panel.onChanged(false);await tick();assert.equal(r.pending.length,count);assert.equal(r.store.get(k),cfg)
+  assert.equal(settings(v).props.shiftState.config.shifts[0].color,cfg.shifts[0].color)
+  draw().props.onDisappear();assert.equal(r.store.get(k).shifts[0].color,paints[0].props.color)
+  assert.equal(r.store.get(k).anchorDate,cfg.anchorDate)
 })

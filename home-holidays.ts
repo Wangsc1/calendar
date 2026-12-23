@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'scripting'
 import { chinaToday, layoutDates } from './calendar'
-import { clearHolidayCaches, HolidayResult, holidayYears, loadHoliday, localHoliday, scriptingHolidayIO } from './holidays'
+import { clearHolidayCaches, HolidayResult, holidayYears, loadHoliday, localHoliday, recheckHoliday, scriptingHolidayIO } from './holidays'
 import { requestWidgetRefresh } from './widget-refresh'
 
 export type HolidayReport = { type: 'success' | 'warning' | 'error' | 'info'; message: string }
@@ -17,11 +17,12 @@ export function syncReport(results: HolidayResult[], refreshed: boolean): Holida
 export function useHomeHolidays(viewYears: number[], weekStart: number, displayYears = viewYears) {
   const [revision, setRevision] = useState(0)
   const [session] = useState({
-    first: true, alive: true, years: viewYears, weekStart,
+    first: true, alive: true, years: viewYears, displayYears, weekStart,
     values: new Map<number, HolidayResult>(), revision: 0, generation: 0,
     latest: new Map<number, Promise<HolidayResult>>(),
   })
   session.years = viewYears
+  session.displayYears = displayYears
   session.weekStart = weekStart
   // 选中日、离场页、邻月及返回目标只补本地数据，不扩展自动联网范围。
   const holidays = useMemo(() => displayYears.map(y => session.values.get(y) ?? localHoliday(y, scriptingHolidayIO)),
@@ -66,6 +67,17 @@ export function useHomeHolidays(viewYears: number[], weekStart: number, displayY
     void load(viewYears, force, force)
   }, [viewYears.join(',')])
 
+  // 同一组年份可跨月甚至跨年；唤醒/换日必须独立于年份依赖复核本地数据。
+  function recheckHolidays() {
+    if (!session.alive) return
+    for (const [year, value] of session.values) {
+      if (!session.displayYears.includes(year) && value.status !== 'unsaved') session.values.delete(year)
+    }
+    for (const year of session.displayYears) {
+      session.values.set(year, recheckHoliday(year, session.values.get(year), scriptingHolidayIO))
+    }
+    publish()
+  }
   async function refreshHolidays(): Promise<HolidayReport> {
     const today = chinaToday()
     const dates = [...layoutDates(today, 'month', session.weekStart), ...layoutDates(today, 'week', session.weekStart)]
@@ -89,5 +101,5 @@ export function useHomeHolidays(viewYears: number[], weekStart: number, displayY
     }
     return report.removed ? { type: 'success', message: '假日缓存已清理' } : { type: 'info', message: '暂无本地假日缓存' }
   }
-  return { holidays, refreshHolidays, clearHolidays }
+  return { holidays, refreshHolidays, clearHolidays, recheckHolidays }
 }

@@ -1,5 +1,5 @@
 import { chinaToday, dateKey } from './calendar'
-import { ShiftRead, ShiftSettings, readShifts, saveShifts, validateShifts } from './shifts'
+import { ShiftRead, ShiftSettings, readShifts, saveShifts, shiftsReady, validateShifts } from './shifts'
 
 function maxShiftSeq(config: ShiftSettings): number {
   return config.shifts.reduce((max, s) => {
@@ -22,14 +22,29 @@ function editableSnapshot(config: ShiftSettings): string {
 // Home持有整个编辑会话，返回失败时草稿仍在；生命周期回调只读该稳定对象的最新值。
 export type ShiftEditor = {
   draft: ShiftSettings; saved: ShiftRead; visible: boolean; editError: boolean
+  token: object; owner?: object; startOnSave: boolean
+  adopt?: (fresh: ShiftRead) => void
   storageBroken: boolean; conflict: boolean; rebuildSnapshot?: string; nextShiftSeq: number
 }
 export function createShiftEditor(state: ShiftRead): ShiftEditor {
   return {
-    draft: state.config, saved: state, visible: false, editError: false,
+    draft: state.config, saved: state, visible: false, editError: false, token: {}, startOnSave: false,
     storageBroken: Boolean(state.failure || state.error), conflict: false, nextShiftSeq: maxShiftSeq(state.config) + 1,
   }
 }
+// 只在没有未提交修改时换基线。打开着的页面由它自己同步 draft 和绑定的回调。
+export function refreshShiftEditor(editor: ShiftEditor): ShiftRead | undefined {
+  if (editor.conflict || editor.editError || editor.startOnSave || editor.rebuildSnapshot !== undefined ||
+      editableSnapshot(editor.draft) !== editableSnapshot(editor.saved.config)) return
+  const fresh = readShifts()
+  if (fresh.failure || (!editor.saved.failure && JSON.stringify(fresh.config) === JSON.stringify(editor.saved.config))) return
+  if (editor.visible) {
+    editor.adopt?.(fresh)
+    if (editor.saved !== fresh) return
+  } else Object.assign(editor, createShiftEditor(fresh))
+  return fresh
+}
+
 export function allocateShiftId(editor: ShiftEditor): string {
   const n = Math.max(1, editor.nextShiftSeq, maxShiftSeq(editor.saved.config) + 1, maxShiftSeq(editor.draft) + 1)
   if (n <= 9999) {
@@ -47,8 +62,9 @@ export function orderedShiftDraft(config: ShiftSettings): ShiftSettings {
   return { ...config, cycle: config.shifts.map(s => s.id) }
 }
 // 七天预览与实际保存使用同一套起算规则。仅构造内存快照，未保存时不改写原始配置。
-export function shiftPreview(previous: ShiftSettings, draft: ShiftSettings, today = chinaToday()): ShiftSettings {
-  if (editableSnapshot(draft) === editableSnapshot(previous)) return previous
+export function shiftPreview(previous: ShiftSettings, draft: ShiftSettings, today = chinaToday(), startOnSave = false): ShiftSettings {
+  const initialize = startOnSave && draft.enabled && !shiftsReady(previous)
+  if (!initialize && editableSnapshot(draft) === editableSnapshot(previous)) return previous
   const structureChanged = JSON.stringify(draft.shifts.map(s => s.id)) !== JSON.stringify(previous.shifts.map(s => s.id))
   // 标记区分旧手选基准（即使旧cycle碰巧已等于列表）与已接受新规则的存储。
   const reset = previous.cycleRule !== 'list-daily-v1' || !previous.anchorDate || previous.anchorIndex === null || structureChanged
@@ -66,7 +82,7 @@ export function commitShiftEditor(editor: ShiftEditor): ShiftCommit {
   if (editor.storageBroken) return { changed: false, state: editor.saved, error: null }
   const previous = editor.saved.config, draft = orderedShiftDraft(editor.draft)
   // 仅打开查看或改动后还原（含首次安装、旧版配置及坏存储回退模板），均不写入存储、不提前锁定或重置起算日。
-  if (editableSnapshot(draft) === editableSnapshot(previous)) {
+  if (!editor.startOnSave && editableSnapshot(draft) === editableSnapshot(previous)) {
     editor.draft = orderedShiftDraft(previous)
     if (editor.editError) { editor.saved = { ...editor.saved, error: null }; editor.editError = false }
     if (editor.rebuildSnapshot !== undefined) {
@@ -77,7 +93,7 @@ export function commitShiftEditor(editor: ShiftEditor): ShiftCommit {
   }
   let value: ShiftSettings
   try {
-    value = validateShifts(shiftPreview(previous, draft))
+    value = validateShifts(shiftPreview(previous, draft, chinaToday(), editor.startOnSave))
   } catch (error) { return failed(String(error).replace(/^Error: /, '')) }
   if (editor.rebuildSnapshot === undefined && JSON.stringify(value) === JSON.stringify(validateShifts(previous))) {
     editor.draft = value
@@ -102,6 +118,7 @@ export function commitShiftEditor(editor: ShiftEditor): ShiftCommit {
   editor.draft = value
   editor.saved = { config: value, error: null }
   editor.editError = false
+  editor.startOnSave = false
   editor.storageBroken = false
   editor.rebuildSnapshot = undefined
   editor.nextShiftSeq = Math.max(editor.nextShiftSeq, maxShiftSeq(value) + 1)

@@ -4,7 +4,7 @@ import { Appearance, WEEKDAY_NAMES, chinaToday, appearanceForEdit, saveAppearanc
 import { HolidayCacheSummary, HolidayResult, readHolidayCacheSummary } from './holidays'
 import type { HolidayReport } from './home-holidays'
 import { ShiftSettingsPage } from './shift-settings'
-import type { ShiftRead } from './shifts'
+import { ShiftRead, shiftsReady } from './shifts'
 import type { ShiftEditor } from './shift-editor'
 import { VERSION } from './version'
 import { toastContent, ToastState, ToastType } from './toast'
@@ -27,6 +27,7 @@ function formatSyncTime(ts: number, now = Date.now()): string {
 }
 function formatCacheSummary(summary: HolidayCacheSummary): string {
   if (!summary.readable) return '读取失败'
+  if (summary.skipped) return summary.years.length ? `${summary.totalDays}条 · ${summary.skipped}项未读` : '读取失败'
   if (!summary.years.length) return '暂无缓存'
   if (summary.years.length === 1) return `${summary.years[0]}年 · ${summary.totalDays}条`
   return `${summary.years.length} 年 · ${summary.totalDays}条`
@@ -146,7 +147,8 @@ export function SettingsPage({
     }
   }
   const shiftSummary = shiftState.error ? '待检查'
-    : shiftState.config.enabled ? `已开启 · ${shiftState.config.shifts.length}班` : '已关闭'
+    : !shiftState.config.enabled ? '已关闭'
+    : shiftsReady(shiftState.config) ? `已开启 · ${shiftState.config.shifts.length}班` : '待设置起算日'
   const syncTimeText = formatSyncTime(cacheSummary?.latestAt ?? 0, now)
   const syncSubtitle = syncTimeText
     ? `最近同步：${syncTimeText} · 2026年含内置兜底`

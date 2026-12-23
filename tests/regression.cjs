@@ -150,7 +150,7 @@ function runtime() {
         finish: name => resolve({
           ok: !!name,
           status: 404,
-          json: async () => data(year, name)
+          json: async () => year === 2026 ? structuredClone(baseline2026) : data(year, name)
         })
       })
     }),
@@ -214,6 +214,9 @@ function runtime() {
     finish: name => pending.splice(0).forEach(p => p.finish(name))
   }
 }
+
+// 2026 年成功响应使用完整的已核实基线。残缺快照在专项测试中单独构造。
+const baseline2026=structuredClone(runtime().load('holiday-2026.ts').builtin2026)
 
 function all(v, type) {
   return !v ? [] : Array.isArray(v) ? v.flatMap(c => all(c, type)) : v.props ? [...(v.type === type ? [v] : []),
@@ -1529,7 +1532,7 @@ test('跨年手动同步被清理打断，早到的年份不会误报成功', as
 test('小组件等待跨年数据期间发生同步、清理或读取失败，首轮出图即核对各年状态',async()=>{
   for(const change of ['update','clear','unreadable']) {
     const r=runtime();r.setTime('2026-12-30T06:00:00Z')
-    const record=off=>({year:2026,papers:['https://www.gov.cn/example'],days:[{name:'测试',date:'2026-12-30',isOffDay:off}]})
+    const record=off=>({...baseline2026,days:[...baseline2026.days,{name:'测试',date:'2026-12-30',isOffDay:off}]})
     r.store.set(key(2026),{at:Date.parse('2026-12-29'),data:record(true)})
     r.load('widget.tsx');await tick()
     assert.deepEqual(r.pending.map(p=>p.year),[2027])
@@ -1934,4 +1937,172 @@ test('日历设置和倒班设置跟随首页主题，列表延伸到底边，�
     assert.deepEqual(props.toolbarBackground,home.toolbarBackground)
     assert.deepEqual(props.toolbarBackgroundVisibility,home.toolbarBackgroundVisibility)
   }
+})
+
+// 1.9.9：用各自独立的 Hook 状态模拟同一编辑器被多次打开。
+function openRoster(r){
+  const page=all(r.render(settings(r.home())), 'NavigationLink')[0].props.destination
+  const hooks=[],mode=[]
+  const draw=()=>r.render(r.render(r.render(page,hooks)),mode)
+  draw().props.onAppear()
+  return draw
+}
+const shiftField=(list,i=0)=>all(all(list,'ForEach')[0].props.itemBuilder(i),'TextField')[0].props
+const enabledRoster=r=>({...r.load('shifts.ts').defaultShifts(),enabled:true,cycleRule:'list-daily-v1',anchorDate:'2026-12-01',anchorIndex:0})
+
+test('前台复读同步另一窗口的外观、排班和打开的干净表单；无变化或读取失败保留原页面',()=>{
+  const r=runtime(),k='calendar.shifts.v1',prefs='calendar.appearance.v2'
+  r.store.set(k,enabledRoster(r));r.load('index.tsx')
+  const draw=openRoster(r),old=shiftField(draw()).onChanged
+  r.pause()
+  const b=runtime();Object.assign(b.Storage,r.Storage);b.load('index.tsx')
+  const form=openRoster(b);shiftField(form()).onChanged('调班');form().props.onDisappear()
+  all(b.render(settings(b.home())),'Picker')[0].props.onChanged(0)
+  r.wake();const current=settings(r.home()).props
+  assert.equal(current.settings.weekStart,0)
+  assert.equal(current.shiftState.config.shifts[0].name,'调班')
+  assert.equal(shiftField(draw()).value,'调班')
+  old('过期');assert.equal(shiftField(draw()).value,'调班')
+  const get=r.Storage.get
+  for(const failure of [false,true]){
+    r.Storage.get=x=>failure&&(x===k||x===prefs)?null:get(x)
+    r.wake();const after=settings(r.home()).props
+    assert.equal(after.shiftState,current.shiftState);assert.equal(after.settings,current.settings)
+  }
+  r.Storage.get=get;draw().props.onDisappear()
+  assert.equal(r.store.get(k).shifts[0].name,'调班')
+})
+
+test('已有草稿不被唤醒覆盖，冲突恢复后旧输入、排序、开关和旧页面退出全部失效',()=>{
+  const r=runtime(),k='calendar.shifts.v1';r.store.set(k,enabledRoster(r));r.load('index.tsx')
+  const a=openRoster(r),list=a(),edit=shiftField(list).onChanged
+  edit('草稿');r.pause();const newer=enabledRoster(r);newer.shifts[0].name='新名';r.store.set(k,newer);r.wake()
+  assert.equal(shiftField(a()).value,'草稿');a().props.onDisappear();r.wake()
+  const b=openRoster(r);button(b(),'放弃草稿并载入最新排班').action()
+  edit('迟到');all(list,'Toggle')[0].props.onChanged(false);all(list,'ForEach')[0].props.onMove([0],3)
+  assert.equal(shiftField(b()).value,'新名');assert(all(b(),'Toggle')[0].props.value)
+  shiftField(b(),1).onChanged('晚班');list.props.onDisappear();assert.equal(r.store.get(k),newer)
+  b().props.onDisappear();assert.equal(r.store.get(k).shifts[1].name,'晚班')
+  assert.equal(r.store.get(k).shifts[0].name,'新名');assert.equal(r.store.get(k).anchorDate,'2026-12-01')
+})
+
+test('返回前最后一次输入保存；离开后的回调不能通过再次查看写回',()=>{
+  const r=runtime(),k='calendar.shifts.v1';r.store.set(k,enabledRoster(r));r.load('index.tsx')
+  const a=openRoster(r),last=shiftField(a()).onChanged
+  last('合法');a().props.onDisappear();const saved=r.store.get(k);assert.equal(saved.shifts[0].name,'合法')
+  last('旧输入');const b=openRoster(r);assert.equal(shiftField(b()).value,'合法')
+  b().props.onDisappear();assert.equal(r.store.get(k),saved)
+})
+
+test('旧排班缺起算日、位置或两者均缺时提示待设置；明确选择后预览，返回才保存',()=>{
+  for(const [anchorDate,anchorIndex] of [[null,null],[null,1],['2026-11-18',null],['2026-11-18',1]]){
+    const r=runtime(),s=r.load('shifts.ts'),k=s.SHIFTS_KEY
+    const old={...s.defaultShifts(),enabled:true,anchorDate,anchorIndex};r.store.set(k,old);r.load('index.tsx')
+    const text=all(r.render(settings(r.home())),'NavigationLink')[0].props.children.props.trailingNode.props.children
+    const ready=anchorDate!==null&&anchorIndex!==null
+    assert.equal(text,ready?'已开启 · 4班':'待设置起算日')
+    const a=openRoster(r);a().props.onDisappear();assert.equal(r.store.get(k),old)
+    const b=openRoster(r),start=all(b(),'Button').find(x=>x.props.title==='从今天开始循环')
+    if(ready){assert(!start);continue}
+    start.props.action();const list=b(),week=r.render(all(list,vType(list,'RosterWeek'))[0])
+    assert.equal(all(week,vType(week,'ShiftBadge'))[0].props.shift.name,'白班')
+    assert.equal(r.store.get(k),old);r.wake();b().props.onDisappear()
+    const cfg=s.readShifts().config;assert(s.shiftsReady(cfg));assert.equal(cfg.anchorDate,'2026-12-14');assert.equal(cfg.anchorIndex,0)
+  }
+})
+
+test('跨年和同日唤醒复核相同年份集合里的休班，另一个窗口更新和清理都生效，不额外联网',async()=>{
+  const read=monthPager('2026-12-31T14:00:00Z'),{r}=read()
+  await tick();r.finish(null);await tick()
+  const marks=()=>all(r.render(read().cells.find(x=>x.props.d.year===2027&&x.props.d.month===1&&x.props.d.day===1)),'Text')
+    .map(t=>t.props.children).filter(s=>s==='休'||s==='班')
+  assert.deepEqual(marks(),[])
+  r.pause();const record=data(2027,'元旦');r.store.set(key(2027),{data:record,at:Date.parse('2026-12-31T15:00:00Z')})
+  r.setTime('2026-12-31T16:30:00Z');r.wake();assert.equal(read().title,'2027年 1月');assert.deepEqual(marks(),['休'])
+  const changed=structuredClone(record);changed.days[0].isOffDay=false
+  r.store.set(key(2027),{data:changed,at:Date.parse('2026-12-31T16:20:00Z')});r.wake();assert.deepEqual(marks(),['班'])
+  r.store.delete(key(2027));r.wake();assert.deepEqual(marks(),[]);await tick();assert.equal(r.pending.length,0)
+})
+
+test('午夜同帧操作按最新游标决定是否跟进，点击今天早于时钟也只请求一次刷新',()=>{
+  for(const action of ['select','move','swipe','today','wake']){
+    const read=monthPager('2026-12-31T15:59:55Z'),first=read(),r=first.r
+    let reloads=0;r.Widget.reloadAll=()=>reloads++
+    const clock=[...r.timers].find(([,delay])=>delay===5500)[0]
+    r.setTime('2026-12-31T16:00:00.100Z')
+    if(action==='select') r.render(first.cells.find(n=>n.props.d.day===24)).props.onTapGesture()
+    if(action==='move') button(first.v,'chevron.left').action()
+    if(action==='swipe') first.drag.onEnded(motion(30))
+    if(action==='wake') r.wake()
+    if(action==='today'){button(first.v,'今天').action();read().grid.overlay.props.onAppear();read()}
+    r.setTime('2026-12-31T16:00:00.500Z');clock();r.wake();const now=read()
+    assert.equal(reloads,1);assert.equal(now.cells[14].props.today,'2027-01-01')
+    if(action==='select'){assert.equal(now.selected.day,24);assert.equal(now.title,'2026年 12月')}
+    else if(action==='move'||action==='swipe') assert.equal(now.title,'2026年 11月')
+    else {assert.equal(now.title,'2027年 1月');assert.equal(now.selected.day,1)}
+  }
+})
+
+test('不完整的 2026 年缓存或联网响应不能覆盖基线；其他年份不丢已知日期，允许修订休班属性',async()=>{
+  const r=runtime(),h=r.load('holidays.ts'),io=h.scriptingHolidayIO
+  const partial={...baseline2026,days:baseline2026.days.slice(0,1)}
+  r.store.set(key(2026),{data:partial,at:10});assert.equal(h.localHoliday(2026,io).data.days.length,39)
+  assert.equal(h.readHolidayCacheSummary().skipped,1)
+  const complete={data:baseline2026,at:20};r.store.set(key(2026),complete)
+  const result=await h.loadHoliday(2026,{...io,fetchYear:async()=>partial},true)
+  assert.equal(result.status,'offline');assert.match(result.source,/缺少/);assert.equal(r.store.get(key(2026)),complete)
+  assert.equal(h.holidayOn({year:2026,month:10,day:1},[result]).isOffDay,true)
+  const two=data(2027,'元旦');two.days.push({...two.days[0],date:'2027-01-02'})
+  r.store.set(key(2027),{at:12,data:two});const single=data(2027,'元旦')
+  assert.equal((await h.loadHoliday(2027,{...io,fetchYear:async()=>single},true)).status,'offline')
+  const revised=structuredClone(two);revised.days[1].isOffDay=false
+  assert.equal((await h.loadHoliday(2027,{...io,fetchYear:async()=>revised},true)).status,'saved')
+  assert.equal(r.store.get(key(2027)).data.days[1].isOffDay,false)
+})
+
+test('组件已联网但年度缓存写失败：提前申请刷新，存储恢复后无需等一天；下载失败仍退避',async()=>{
+  const r=runtime(),set=r.Storage.set,k=key(2027),start=Date.parse('2027-01-01T04:00:00Z')
+  r.setTime(new Date(start).toISOString());r.Storage.set=(name,value)=>name===k?false:set(name,value)
+  r.load('widget.tsx');await tick();r.finish('元旦');await tick()
+  assert.equal(r.widget().o.reloadPolicy.date.getTime(),start+15*60000);assert(!r.store.has(k))
+  r.Storage.set=set;r.setTime(new Date(start+15*60000).toISOString());r.load('widget.tsx');await tick()
+  assert.equal(r.pending.length,1);r.finish('元旦');await tick()
+  assert(r.store.has(k));assert(all(r.widget().v,'Text').some(t=>t.props.children==='休'))
+  const h=r.load('holidays.ts');let calls=0
+  const io={...h.scriptingHolidayIO,fetchYear:async()=>{calls++;throw Error('offline')}}
+  for(const n of [0,1,23]) await h.loadHoliday(2028,io,false,start+n*3600000)
+  assert.equal(calls,1);await h.loadHoliday(2028,io,false,start+86400000);assert.equal(calls,2)
+})
+
+test('年度单项读取异常与部分统计不能显示暂无缓存；真实空库仍正常',()=>{
+  for(const failure of ['throw','null','invalid','empty']){
+    const r=runtime(),k=key(2027),get=r.Storage.get
+    if(failure!=='empty')r.store.set(k,{data:failure==='invalid'?{}:data(2027,'元旦'),at:20})
+    r.Storage.get=x=>{if(x===k&&failure==='throw')throw Error('read');return x===k&&failure==='null'?null:get(x)}
+    r.load('index.tsx');const page=settings(r.home()),state=[],draw=()=>r.render(page,state)
+    const summary=()=>button(draw(),'清理假日缓存').children.props.trailing
+    draw().props.onAppear();assert.equal(summary(),failure==='empty'?'暂无缓存':'读取失败')
+    r.store.set(key(2026),{data:baseline2026,at:1});draw().props.onDisappear();draw();draw().props.onAppear()
+    assert.equal(summary(),failure==='empty'?'2026年 · 39条':'39条 · 1项未读')
+  }
+})
+
+test('组件复读空值区分暂时不可读和真实清理，前者保留已有结果、后者不回填',async()=>{
+  for(const deleted of [true,false]){
+    const r=runtime(),k=key(2027),get=r.Storage.get;let reads=0
+    r.setTime('2027-01-01T04:00:00Z');r.store.set(k,{data:data(2027,'元旦'),at:Date.parse('2027-01-01T01:00:00Z')})
+    r.Storage.get=x=>{if(x===k&&++reads===2){if(deleted)r.store.delete(k);return null}return get(x)}
+    r.load('widget.tsx');await tick();assert.equal(reads,2)
+    assert.equal(all(r.widget().v,'Text').some(t=>t.props.children==='休'),!deleted)
+  }
+})
+
+test('首页唤醒不以旧缓存覆盖未落盘的结果；跨窗口明确清理后不再带回内存结果',async()=>{
+  const r=runtime(),k=key(2027),set=r.Storage.set
+  r.setTime('2027-01-01T04:00:00Z');r.store.set(k,{data:data(2027,'旧安排'),at:Date.parse('2026-12-30')})
+  r.Storage.set=(name,value)=>name===k?false:set(name,value)
+  r.load('index.tsx');const current=()=>settings(r.home()).props.holidays.find(x=>x.data?.year===2027)
+  assert.equal(current().data.days[0].name,'旧安排');await tick();r.finish('新安排');await tick()
+  r.wake();assert.equal(current().data.days[0].name,'新安排');assert.equal(current().status,'unsaved')
+  r.store.delete(k);r.store.delete(k+'.attempt');r.wake();assert.equal(current(),undefined)
 })

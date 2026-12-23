@@ -1,6 +1,6 @@
 import { Button, Capsule, Circle, DragGesture, GeometryReader, HStack, Image, Navigation, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useMemo, useState } from 'scripting'
 import type { VirtualNode } from 'scripting'
-import { Appearance, CivilDate, WEEKDAY_NAMES, addDays, chinaToday, clampCalendarDate, dateKey, dayInfo, inCalendarRange, isWeekend, monthGrid, readAppearance, weekOrder } from './calendar'
+import { Appearance, CivilDate, WEEKDAY_NAMES, addDays, appearanceForEdit, chinaToday, clampCalendarDate, dateKey, dayInfo, inCalendarRange, isWeekend, monthGrid, readAppearance, weekOrder } from './calendar'
 import { HolidayResult, holidayOn, holidayYears } from './holidays'
 import { useHomeHolidays } from './home-holidays'
 import { requestWidgetRefresh } from './widget-refresh'
@@ -8,7 +8,7 @@ import { DateDetail } from './date-detail'
 import { SettingsPage } from './settings'
 import { ShiftRead, ShiftSettings, readShifts, shiftOn } from './shifts'
 import { card, cinnabar, faded, ink, jade, monthNames, muted, paper, rest, rule, secondary, selection, song, todayRed, work } from './theme'
-import { ShiftEditor, createShiftEditor } from './shift-editor'
+import { ShiftEditor, createShiftEditor, refreshShiftEditor } from './shift-editor'
 import { CALENDAR_TODAY_CORNER } from './calendar-geometry'
 import { HOME_CELL_HEIGHT, homeCellLayout } from './home-cell-layout'
 import { shiftLabelFont, shiftPaint } from './shift-style'
@@ -55,7 +55,7 @@ const GRID_HEIGHT = 6 * HOME_CELL_HEIGHT + 5 * ROW_GAP
 
 type PagePreview = { date: CivilDate; index: number }
 type Departure = { date: CivilDate; index: number; selected: CivilDate }
-function useMonthPage(initial: CivilDate, setToday: (date: CivilDate) => void) {
+function useMonthPage(initial: CivilDate, updateToday: (date: CivilDate) => void) {
   // 预备帧不改变当前标题、选中日期和动画序号。
   const [cursor] = useState({ current: {
     view: { ...initial, day: 1 }, selected: initial, turn: 0,
@@ -108,9 +108,8 @@ function useMonthPage(initial: CivilDate, setToday: (date: CivilDate) => void) {
       // 也不把未预备的新月份当成已挂载页面滑入。
       const now = chinaToday(), target = clampCalendarDate(now)
       if (dateKey(target) !== dateKey(request.date)) {
-        setToday(now)
+        updateToday(now)
         showMonth(target, true, false)
-        requestWidgetRefresh()
         return
       }
       showMonth(request.date, true)
@@ -124,7 +123,11 @@ function useMonthPage(initial: CivilDate, setToday: (date: CivilDate) => void) {
     },
     returnToday, move, preview: page.preview, commitPreview,
     cancelPreview: () => { if (cursor.current.preview) update({}) },
-    returningToday: () => cursor.current.preview !== null,
+    followingToday: (previous: CivilDate) => {
+      const current = cursor.current
+      return current.preview !== null || (dateKey(current.selected) === dateKey(previous) &&
+        current.view.year === previous.year && current.view.month === previous.month)
+    },
     index: page.index, origin: page.origin, departure: page.departure,
     slide: animation ? { animation, value: page.turn } : undefined,
   }
@@ -372,35 +375,36 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   const dismiss = Navigation.useDismiss()
   const [today, setToday] = useState(chinaToday())
   const todayKey = dateKey(today), safeToday = clampCalendarDate(today)
-  const [settings, setSettings] = useState(initialSettings)
-  const pager = useMonthPage(safeToday, setToday)
+  const [settings, applySettings] = useState(initialSettings)
+  const [clock] = useState({ today, settings, recheck: (): void => {} })
+  const setSettings = (value: Appearance) => {
+    if (JSON.stringify(value) === JSON.stringify(clock.settings)) return
+    clock.settings = value
+    applySettings(value)
+  }
+  // 时钟、唤醒、点击今天与预备页完成共用同一日期闸门，不等待下一次渲染。
+  const updateToday = (next: CivilDate) => {
+    if (dateKey(next) === dateKey(clock.today)) return false
+    clock.today = next
+    setToday(next)
+    clock.recheck()
+    requestWidgetRefresh()
+    return true
+  }
+  const pager = useMonthPage(safeToday, updateToday)
   const { view, selected, returnToday, move } = pager
   useNearbyDays(view, settings.weekStart)
   const [shiftState, setShiftState] = useState(initialShifts)
   const [shiftEditor] = useState(initialEditor)
-  const [clock] = useState({
-    todayKey,
-    safeTodayKey: dateKey(safeToday),
-    selectedKey: dateKey(safeToday),
-    viewYm: dateKey(safeToday).slice(0, 7),
-  })
-  clock.todayKey = todayKey
-  clock.safeTodayKey = dateKey(safeToday)
-  clock.selectedKey = dateKey(selected)
-  clock.viewYm = dateKey(view).slice(0, 7)
-
   // 跨北京时间午夜或从后台唤醒跨日时自动更新“今天”；若此前正停留在旧今天则同步跟进选中与月份。
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null
     const syncToday = () => {
-      const next = chinaToday(), nextKey = dateKey(next)
-      if (nextKey === clock.todayKey) return
-      const prevSafeKey = clock.safeTodayKey
-      const nextSafe = clampCalendarDate(next)
-      const wasOnToday = clock.selectedKey === prevSafeKey && clock.viewYm === prevSafeKey.slice(0, 7)
-      setToday(next)
-      if (wasOnToday || pager.returningToday()) returnToday(nextSafe, false)
-      requestWidgetRefresh()
+      const next = chinaToday(), previous = clampCalendarDate(clock.today)
+      const follow = pager.followingToday(previous)
+      if (!updateToday(next)) return false
+      if (follow) returnToday(clampCalendarDate(next), false)
+      return true
     }
     const schedule = () => {
       if (timer !== null) clearTimeout(timer)
@@ -412,7 +416,11 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
     schedule()
     const onPhase = (phase: string) => {
       if (phase === 'active') {
-        syncToday()
+        const prefs = appearanceForEdit()
+        if (prefs) setSettings(prefs)
+        const fresh = refreshShiftEditor(shiftEditor)
+        if (fresh) setShiftState(fresh)
+        if (!syncToday()) clock.recheck()
         schedule()
       }
     }
@@ -432,10 +440,11 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
     if (pager.departure) local.push(...monthGrid(pager.departure.date, settings.weekStart))
     return [...new Set([...viewYears, ...holidayYears([selected, ...local])])]
   }, [viewYears, view, pager.preview, pager.departure, selected, settings.weekStart])
-  const { holidays, refreshHolidays, clearHolidays } = useHomeHolidays(viewYears, settings.weekStart, displayYears)
+  const { holidays, refreshHolidays, clearHolidays, recheckHolidays } = useHomeHolidays(viewYears, settings.weekStart, displayYears)
+  clock.recheck = recheckHolidays
   const jumpToday = () => {
     const now = chinaToday(), current = clampCalendarDate(now)
-    if (dateKey(now) !== todayKey) setToday(now)
+    updateToday(now)
     returnToday(current)
   }
   const todayInfo = inCalendarRange(today) ? dayInfo(today) : null

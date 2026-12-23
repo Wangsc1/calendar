@@ -1,4 +1,4 @@
-import { Button, Capsule, HStack, Image, List, NavigationLink, Picker, ProgressView, RoundedRectangle, Section, Spacer, Text, VStack, Widget, ZStack, useEffect, useMemo, useState } from 'scripting'
+import { Button, Capsule, HStack, Image, List, NavigationLink, Picker, ProgressView, Rectangle, RoundedRectangle, Section, Spacer, Text, VStack, Widget, ZStack, useEffect, useMemo, useState } from 'scripting'
 import type { VirtualNode } from 'scripting'
 import { Appearance, WEEKDAY_NAMES, chinaToday, appearanceForEdit, saveAppearance, normalizeAppearance } from './calendar'
 import { HolidayCacheSummary, HolidayResult, readHolidayCacheSummary } from './holidays'
@@ -9,14 +9,7 @@ import type { ShiftEditor } from './shift-editor'
 import { VERSION } from './version'
 import { toastContent, ToastState, ToastType } from './toast'
 import { requestWidgetRefresh } from './widget-refresh'
-
-const SOFT_BG = {
-  blue: { light: 'rgba(0, 122, 255, 0.12)', dark: 'rgba(10, 132, 255, 0.22)' },
-  green: { light: 'rgba(52, 199, 89, 0.13)', dark: 'rgba(48, 209, 88, 0.22)' },
-  orange: { light: 'rgba(255, 149, 0, 0.13)', dark: 'rgba(255, 159, 10, 0.22)' },
-  red: { light: 'rgba(231, 71, 72, 0.13)', dark: 'rgba(255, 69, 58, 0.22)' },
-  teal: { light: 'rgba(48, 176, 199, 0.13)', dark: 'rgba(64, 200, 224, 0.22)' },
-} as const
+import { card, cinnabar, greenWash, ink, jade, paper, redWash, rest, restWash, secondary, song } from './theme'
 
 function formatSyncTime(ts: number, now = Date.now()): string {
   if (!ts || !Number.isFinite(ts)) return ''
@@ -42,32 +35,32 @@ function SettingIconRow({
   icon, title, subtitle, trailing, trailingNode, fgColor, bgColor, showChevron = false,
 }: {
   icon: string; title: string; subtitle?: string; trailing?: string
-  trailingNode?: VirtualNode; fgColor: string
+  trailingNode?: VirtualNode; fgColor: { light: string; dark: string }
   bgColor: { light: string; dark: string }; showChevron?: boolean
 }) {
-  return <HStack alignment="center" spacing={12} padding={{ top: 3, bottom: 3 }}>
+  return <HStack alignment="center" spacing={12} padding={{ top: 5, bottom: 5 }}>
     <ZStack alignment="center" frame={{ width: 32, height: 32 }}
-      background={<RoundedRectangle cornerRadius={8.5} fill={bgColor} />} fixedSize>
+      background={<RoundedRectangle cornerRadius={10} fill={bgColor} />} fixedSize>
       <Image systemName={icon} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
     </ZStack>
     <VStack alignment="leading" spacing={2}>
-      <Text font={15} fontWeight="medium" foregroundStyle="label" lineLimit={1}>{title}</Text>
-      {subtitle ? <Text font={12} foregroundStyle="secondaryLabel" lineLimit={1}>{subtitle}</Text> : null}
+      <Text font={15} fontWeight="medium" foregroundStyle={ink} lineLimit={1} minScaleFactor={0.75}>{title}</Text>
+      {subtitle ? <Text font={12} foregroundStyle={secondary} lineLimit={1}>{subtitle}</Text> : null}
     </VStack>
     <Spacer />
-    {trailingNode ?? (trailing ? <Text font={13} foregroundStyle="secondaryLabel" lineLimit={1}>{trailing}</Text> : null)}
+    {trailingNode ?? (trailing ? <Text font={13} foregroundStyle={secondary} lineLimit={1} minScaleFactor={0.72}>{trailing}</Text> : null)}
     {showChevron ? <Image systemName="chevron.right" font={11} fontWeight="semibold" foregroundStyle="tertiaryLabel" /> : null}
   </HStack>
 }
 function CompactIconLabel({ title, symbol, fgColor, bgColor }: {
-  title: string; symbol: string; fgColor: string; bgColor: { light: string; dark: string }
+  title: string; symbol: string; fgColor: { light: string; dark: string }; bgColor: { light: string; dark: string }
 }) {
   return <HStack alignment="center" spacing={12}>
     <ZStack alignment="center" frame={{ width: 30, height: 30 }}
-      background={<RoundedRectangle cornerRadius={8} fill={bgColor} />} fixedSize>
+      background={<RoundedRectangle cornerRadius={10} fill={bgColor} />} fixedSize>
       <Image systemName={symbol} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
     </ZStack>
-    <Text font={15} fontWeight="medium" foregroundStyle="label">{title}</Text>
+    <Text font={15} fontWeight="medium" foregroundStyle={ink}>{title}</Text>
   </HStack>
 }
 export function SettingsPage({
@@ -159,7 +152,7 @@ export function SettingsPage({
     ? `最近同步：${syncTimeText} · 2026年含内置兜底`
     : '拉取官方休班安排 · 2026年已核实内置'
   return <List navigationTitle="日历设置" navigationBarTitleDisplayMode="inline" listStyle="insetGroup"
-      scrollContentBackground="hidden" background="systemGroupedBackground"
+      scrollContentBackground="hidden" background={paper}
       onAppear={() => setVisible(true)} onDisappear={() => setVisible(false)}
       toast={toastState ? {
         isPresented: true,
@@ -168,91 +161,90 @@ export function SettingsPage({
         duration: toastState.duration,
         position: 'top',
       } : undefined}>
+      <Section>
+        <VStack alignment="leading" spacing={4} padding={{ top: 5, bottom: 5 }}
+          listRowBackground={<Rectangle fill={card} />}>
+          <Text font={song(25)} foregroundStyle={ink}>山月</Text>
+          <Text font={12} foregroundStyle={secondary}>农历与倒班日历</Text>
+        </VStack>
+      </Section>
       <Section header={<HStack>
         <Text>外观与排布</Text>
         <Spacer />
-        <Text font={11} fontWeight="medium" foregroundStyle="secondaryLabel" monospacedDigit
+        <Text font={11} fontWeight="medium" foregroundStyle={jade} monospacedDigit
           padding={{ top: 2, bottom: 2, leading: 7, trailing: 7 }}
-          background={<Capsule fill="tertiarySystemFill" />}>{`v${VERSION}`}</Text>
+          background={<Capsule fill={greenWash} />}>{`v${VERSION}`}</Text>
       </HStack>}>
-        <Picker label={<CompactIconLabel title="每周首日" symbol="calendar" fgColor="systemOrange" bgColor={SOFT_BG.orange} />}
-          pickerStyle="menu" tint="systemGray"
+        <Picker listRowBackground={<Rectangle fill={card} />} label={<CompactIconLabel title="每周首日" symbol="calendar" fgColor={jade} bgColor={greenWash} />}
+          pickerStyle="menu" tint={secondary}
           value={settings.weekStart} onChanged={(value: number) => {
             persist({ weekStart: value }, true)
           }}>
-          {[1, 2, 3, 4, 5, 6, 0].map(day => <Text tag={day}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
+          {[1, 2, 3, 4, 5, 6, 0].map(day => <Text tag={day}>{`星期${WEEKDAY_NAMES[day]}`}</Text>)}
         </Picker>
-        <HStack>
-          <CompactIconLabel title="休班显示" symbol="briefcase.fill" fgColor="systemBlue" bgColor={SOFT_BG.blue} /><Spacer />
+        <HStack listRowBackground={<Rectangle fill={card} />}>
+          <CompactIconLabel title="今日显示" symbol="circle.square" fgColor={cinnabar} bgColor={redWash} /><Spacer />
+          <Picker title="今日显示" pickerStyle="segmented" frame={{ width: 134 }} value={settings.todayShape}
+            onChanged={(value: 'circle' | 'square') => { persist({ todayShape: value }) }}>
+            <Text tag="circle">圆形</Text><Text tag="square">圆角方形</Text>
+          </Picker>
+        </HStack>
+
+        <HStack listRowBackground={<Rectangle fill={card} />}>
+          <CompactIconLabel title="休班显示" symbol="briefcase.fill" fgColor={rest} bgColor={restWash} /><Spacer />
           <Picker title="休班显示" pickerStyle="segmented" frame={{ width: 112 }} value={settings.holidayStyle}
             onChanged={(value: 'text' | 'dot') => { persist({ holidayStyle: value }) }}>
-            <Text tag="text">字</Text><Text tag="dot">点</Text>
+            <Text tag="text">文字</Text><Text tag="dot">圆点</Text>
           </Picker>
         </HStack>
-        <HStack>
-          <CompactIconLabel title="今日显示" symbol="circle.fill" fgColor="#e74748" bgColor={SOFT_BG.red} /><Spacer />
-          <Picker title="今日显示" pickerStyle="segmented" frame={{ width: 112 }} value={settings.todayShape}
-            onChanged={(value: 'circle' | 'square') => { persist({ todayShape: value }) }}>
-            <Text tag="circle">圆</Text><Text tag="square">方</Text>
-          </Picker>
-        </HStack>
-      </Section>
-
-      <Section header={<Text>倒班排班</Text>}>
-        <NavigationLink destination={<ShiftSettingsPage editor={shiftEditor} onSaved={setShiftState} />}>
+        <NavigationLink listRowBackground={<Rectangle fill={card} />} destination={<ShiftSettingsPage editor={shiftEditor} onSaved={setShiftState} />}>
           <SettingIconRow
-            icon="arrow.triangle.2.circlepath"
+            icon="clock.arrow.circlepath"
             title="倒班设置"
-            subtitle="自定义班次顺序、配色与样式"
-            trailingNode={<Text font={13} foregroundStyle={shiftState.error ? 'systemOrange' : 'secondaryLabel'}>{shiftSummary}</Text>}
-            fgColor="systemGreen"
-            bgColor={SOFT_BG.green}
+            trailingNode={<Text font={13} foregroundStyle={shiftState.error ? 'systemOrange' : secondary}>{shiftSummary}</Text>}
+            fgColor={jade}
+            bgColor={greenWash}
           />
         </NavigationLink>
         {shiftState.error ? <Text font={13} foregroundStyle="systemOrange">{shiftState.error}</Text> : null}
       </Section>
 
-      <Section header={<Text>桌面小组件</Text>}>
-        <Button buttonStyle="plain" contentShape="rect" action={() => { void handlePreviewWidget() }}>
+      <Section header={<Text>小组件与数据</Text>}>
+        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="plain" contentShape="rect" action={() => { void handlePreviewWidget() }}>
           <SettingIconRow
-            icon="rectangle.on.rectangle.angled"
+            icon="square.grid.2x2"
             title="预览桌面小组件"
-            subtitle="实时查看小号、中号、大号与锁屏效果"
-            fgColor="systemBlue"
-            bgColor={SOFT_BG.blue}
+            fgColor={rest}
+            bgColor={restWash}
             showChevron
           />
         </Button>
-        <Button buttonStyle="plain" contentShape="rect" action={handleReloadWidgets}>
+        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="plain" contentShape="rect" action={handleReloadWidgets}>
           <SettingIconRow
-            icon="arrow.clockwise.circle.fill"
+            icon="arrow.clockwise"
             title="立即刷新桌面小组件"
-            subtitle="将当前外观、倒班与休班同步到桌面"
-            fgColor="systemGreen"
-            bgColor={SOFT_BG.green}
+            fgColor={jade}
+            bgColor={greenWash}
           />
         </Button>
-      </Section>
 
-      <Section header={<Text>假日数据</Text>}>
-        <Button buttonStyle="plain" contentShape="rect" disabled={syncing} action={() => { void handleHolidayAction(false) }}>
+        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="plain" contentShape="rect" disabled={syncing} action={() => { void handleHolidayAction(false) }}>
           <SettingIconRow
-            icon="arrow.triangle.2.circlepath"
+            icon="icloud.and.arrow.down"
             title={syncing ? '正在同步假日数据…' : '立即同步假日数据'}
             subtitle={syncSubtitle}
             trailingNode={syncing ? <ProgressView /> : undefined}
-            fgColor="systemTeal"
-            bgColor={SOFT_BG.teal}
+            fgColor={jade}
+            bgColor={greenWash}
           />
         </Button>
-        <Button buttonStyle="plain" contentShape="rect" disabled={syncing} action={() => { void handleHolidayAction(true) }}>
+        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="plain" contentShape="rect" disabled={syncing} action={() => { void handleHolidayAction(true) }}>
           <SettingIconRow
-            icon="trash.fill"
+            icon="trash"
             title="清理假日缓存"
-            subtitle="不影响外观设置、倒班配置与2026内置数据"
             trailing={cacheSummary ? formatCacheSummary(cacheSummary) : undefined}
-            fgColor="systemOrange"
-            bgColor={SOFT_BG.orange}
+            fgColor={cinnabar}
+            bgColor={redWash}
           />
         </Button>
       </Section>

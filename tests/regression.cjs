@@ -68,7 +68,7 @@ function runtime() {
       },
       useDismiss: () => () => {}
     },
-    gradient: () => ({}),
+    useColorScheme: () => 'light',
     useState(initial) {
       const i = idx++,
         h = hooks;
@@ -222,15 +222,22 @@ function all(v, type) {
   ] : []
 }
 const button = (v, text) => all(v, 'Button').find(b => JSON.stringify(b.props).includes(text)).props
-const settings = v => all(v, 'ScrollView')[0].props.toolbar.topBarTrailing.props.destination
+const tools = v => all(v, 'ScrollView')[0].props.toolbar.topBarTrailing
+const settings = v => all(tools(v), 'NavigationLink')[0].props.destination
 const status = v => ({
   systemGreen: 'success',
   systemRed: 'error',
   systemOrange: 'warning',
   systemBlue: 'info'
 })[all(v.props.toast.content, 'Image')[0].props.foregroundStyle]
-const month = v => all(v, 'Text').map(t => t.props.children).find(t => typeof t === 'string' && /^\d{4}年 \d+月$/
-  .test(t))
+const month = v => {
+  const texts = all(v, 'Text').map(t => t.props.children)
+  const year = texts.find(t => typeof t === 'string' && /^\d{4}年$/.test(t))
+  const names = ['一月','二月','三月','四月','五月','六月','七月','八月','九月','十月','十一月','十二月']
+  const m = names.findIndex(t => texts.includes(t))
+  assert(year && m >= 0, '顶部年份、中文月份均已显示')
+  return `${year} ${m+1}月`
+}
 
 test('首页自动刷新晚于手动同步，旧结果不得覆盖存储或当前画面', async () => {
   const r = runtime();
@@ -362,7 +369,7 @@ test('跨午夜跟进今天，但不打断已经翻月的用户', () => {
     r.wake();
     v = r.home()
     assert.equal(month(v), browse ? '2026年 11月' : '2027年 1月');
-    assert.match(JSON.stringify(v), /2027年1月1日/)
+    assert.match(JSON.stringify(v), /1\/1 周五/)
     const detail = r.render(all(v, vType(v, 'DateDetail'))[0]);
     assert.match(JSON.stringify(detail), browse ? /2026年12月31日/ : /2027年1月1日/)
   }
@@ -414,10 +421,10 @@ test('桌面等待请求后读最新日期与设置，三种锁屏不依赖网�
     if (['systemMedium', 'systemLarge'].includes(family)) {
       const svg = all(v, 'SVG')[0].props.code;
       for (const code of [svg.light, svg.dark]) {
-        assert.match(code, /2027年2月/);
+        assert.match(code, family === 'systemLarge' ? /2027年2月/ : /2月1日 周一/);
         assert.match(code, /data-date="2027-02-01"[^]*?外勤/)
         assert.match(code, /<rect data-role="today"/)
-        assert(code.indexOf('周日') < code.indexOf('周一'))
+        assert.deepEqual([...code.matchAll(/>周([日一二三四五六])</g)].map(m=>m[1]), [...'日一二三四五六'])
         assert(!code.includes('stroke-width="0.6"'))
       }
       assert.equal(all(v, 'Text').find(x => x.props.foregroundStyle === '#ffffff').props.children, '1')
@@ -578,8 +585,8 @@ function monthPager(time, animated = true, setup = () => {}) {
         assert(layers.length === 1 || layers.length === 2)
         if (layers.length === 2) {
           assert.notEqual(layers[0].props.key,layers[1].props.key)
-          assert.equal(layers[1].props.background.light,'#ffffff')
-          assert.equal(layers[1].props.background.dark,'#1c1c1e')
+          assert.equal(layers[1].props.background.light,'#fffefa')
+          assert.equal(layers[1].props.background.dark,'#192b39')
         }
         return { ...v.props, layers, children:layers.at(-1),
           offset: { x: v.props.offset.x + track.offset.x, y: 0 }, position: Math.round(v.props.offset.x / width) }
@@ -668,7 +675,7 @@ test('首页滑动按方向推入整月，跨年、连续及反向手势不丢�
   assert.equal(read().title, '2027年 1月')
   assert.equal(read().turn, 5)
   assert.equal(read().edge, 'leading')
-  button(read().v, 'arrow.uturn.backward').action()
+  button(read().v, '今天').action()
   await read.finishReturn()
   assert.equal(read().title, start.title)
   assert.equal(read().turn, 6)
@@ -708,7 +715,7 @@ test('箭头与滑动共用动画，跨月回今天只翻一次，同月回今�
   assert.equal(past.edge, 'leading')
   assert.equal(past.turn, 4)
   assert.equal(past.title, '2026年 10月')
-  click(past.v, 'arrow.uturn.backward')
+  click(past.v, '今天')
   await read.finishReturn()
   const now = read()
   assert.equal(now.title, first.title)
@@ -719,7 +726,7 @@ test('箭头与滑动共用动画，跨月回今天只翻一次，同月回今�
   other.onSelect(other.d)
   assert.equal(read().turn, 5)
   assert.equal(read().pager.preview, null)
-  click(read().v, 'arrow.uturn.backward')
+  click(read().v, '今天')
   const restored = read()
   assert.equal(restored.title, first.title)
   assert.deepEqual(restored.selected, first.selected)
@@ -772,7 +779,7 @@ test('邻月预热可取消且不额外发请求，跨年边界不计算越界�
     button(v, time.startsWith('2099') ? 'chevron.left' : 'chevron.right').action()
     read()
     assert(!r.timers.has(previous))
-    button(read().v, 'arrow.uturn.backward').action()
+    button(read().v, '今天').action()
     await read.finishReturn()
     read()
     await tick()
@@ -818,7 +825,7 @@ test('截图回归：开启倒班，2026 年 12 月连续翻至 2027 年 4 月�
   assert.equal(apr.cells[3].props.d.day, 1)
   apr.r.render(apr.cells[3]).props.onTapGesture()
   assert.equal(read().selected.month, 4)
-  button(read().v, 'arrow.uturn.backward').action()
+  button(read().v, '今天').action()
   await read.finishReturn()
   assert.equal(read().title, start.title)
   assert.deepEqual(read().selected, start.selected)
@@ -836,7 +843,7 @@ test('切月撤回、快速反向、远距回今天和同月消除选择不依�
   for (let i = 0; i < 20; i++) first.drag.onEnded(motion(-110))
   const far = read()
   assert.equal(far.title, '2028年 2月')
-  button(far.v, 'arrow.uturn.backward').action()
+  button(far.v, '今天').action()
   await read.finishReturn()
   const now = read()
   assert.equal(now.turn, far.turn + 1) // 与箭头共用一次整页动画
@@ -844,7 +851,7 @@ test('切月撤回、快速反向、远距回今天和同月消除选择不依�
   assert.deepEqual(now.selected, first.selected)
   now.r.render(now.cells[13]).props.onTapGesture()
   assert.equal(read().cells[13].props.selected, '2026-06-14')
-  button(read().v, 'arrow.uturn.backward').action()
+  button(read().v, '今天').action()
   assert.equal(read().pager.preview, null)
   assert.equal(read(315).cells[7].props.g.width, 45)
 })
@@ -982,7 +989,7 @@ test('录屏操作顺序：连滑三月再反向点五次箭头和今天，整�
     const start = read()
     const before = read()
     if (i < 3) start.drag.onEnded(motion(-95))
-    else button(start.v, i === 8 ? 'arrow.uturn.backward' : 'chevron.left').action()
+    else button(start.v, i === 8 ? '今天' : 'chevron.left').action()
     if (i === 8) await read.finishReturn()
     const end = read()
     assert.equal(end.title, title)
@@ -1014,7 +1021,7 @@ test('从过去年份或未来月份返回，预备页与滑动帧使用同一�
     const distant = read()
     distant.cells[14].props.onSelect(distant.cells[14].props.d)
     const before = read()
-    button(before.v, 'arrow.uturn.backward').action()
+    button(before.v, '今天').action()
     const stage = await read.finishReturn()
     const incoming = stage.slots.find(s => s.position === stage.pager.preview.index)
     assert.equal(stage.turn, before.turn)
@@ -1023,8 +1030,8 @@ test('从过去年份或未来月份返回，预备页与滑动帧使用同一�
     assert.equal(stage.current.offset.x, 0)
     assert.equal(incoming.offset.x, -Math.sign(step) * 350)
     assert.equal(incoming.children.props.key, '2026-12')
-    assert.equal(incoming.children.props.background.light, '#ffffff')
-    assert.equal(incoming.children.props.background.dark, '#1c1c1e')
+    assert.equal(incoming.children.props.background.light, '#fffefa')
+    assert.equal(incoming.children.props.background.dark, '#192b39')
     const end = read()
     assert.equal(end.current.children, incoming.children)
     assert.equal(stage.current.children, before.current.children)
@@ -1043,11 +1050,11 @@ test('返回准备期间重复点击只移动一次，新的箭头、拖动、�
     button(first.v, 'chevron.right').action()
     button(first.v, 'chevron.right').action()
     const far = read()
-    button(far.v, 'arrow.uturn.backward').action()
+    button(far.v, '今天').action()
     const stage = read()
     const commit = stage.pager.commitPreview
     if (action === 'repeat') {
-      button(far.v, 'arrow.uturn.backward').action()
+      button(far.v, '今天').action()
       assert.equal(read().pager.commitPreview, commit)
       await read.finishReturn()
     }
@@ -1079,7 +1086,7 @@ test('排班读失败不允许编辑或回写模板，恢复读取后仅改开�
   const get = r.Storage.get
   r.Storage.get = k => { if (k === s.SHIFTS_KEY) throw Error('暂不可读'); return get(k) }
   const draw = shiftScreen(r)
-  assert.equal(all(draw(), 'Picker').length, 0)
+  assert.equal(all(draw(), 'Toggle').length, 0)
   assert.equal(all(draw(), 'Button').length, 1)
   draw().props.onDisappear()
   assert.equal(r.store.get(s.SHIFTS_KEY), saved)
@@ -1087,7 +1094,7 @@ test('排班读失败不允许编辑或回写模板，恢复读取后仅改开�
   r.Storage.get = get
   button(draw(), '重试读取').action()
   const list = draw()
-  all(list, 'Picker')[0].props.onChanged(0)
+  all(list, 'Toggle')[0].props.onChanged(false)
   list.props.onDisappear()
   assert.equal(s.readShifts().config.enabled, false)
   assert.equal(s.readShifts().config.shifts[0].name, '外勤')
@@ -1103,8 +1110,8 @@ test('无效排班需确认重建；取消、未修改、保存前原数据变�
     button(draw(), '重建排班').action()
     await tick()
     const list = draw()
-    assert.equal(all(list, 'Picker').length, ['cancel', 'dialog-error'].includes(action) ? 0 : 1)
-    if (action === 'replace' || action === 'changed') all(list, 'Picker')[0].props.onChanged(1)
+    assert.equal(all(list, 'Toggle').length, ['cancel', 'dialog-error'].includes(action) ? 0 : 1)
+    if (action === 'replace' || action === 'changed') all(list, 'Toggle')[0].props.onChanged(true)
     if (action === 'changed') r.store.set(s.SHIFTS_KEY, { schema: 98 })
     list.props.onDisappear()
     if (action === 'replace') assert.equal(s.readShifts().config.enabled, true)
@@ -1118,9 +1125,9 @@ test('同一帧连续修改外观，成功项保留，写入失败的选项不�
   const save = r.Storage.set
   pick[0].props.onChanged(0)
   r.Storage.set = () => false
-  pick[2].props.onChanged('square')
+  pick.find(n=>n.props.title==='今日显示').props.onChanged('square')
   r.Storage.set = save
-  pick[1].props.onChanged('dot')
+  pick.find(n=>n.props.title==='休班显示').props.onChanged('dot')
   const value = r.store.get('calendar.appearance.v2')
   assert.equal(value.weekStart, 0)
   assert.equal(value.holidayStyle, 'dot')
@@ -1176,7 +1183,7 @@ test('跨年浏览保留选中日详情，回今天的预备、滑动、落定�
     const far = read()
     assert.equal(far.title,'2027年 2月')
     assert(JSON.stringify(r.render(far.detail)).includes(`${mark} · 国庆节`))
-    button(far.v,'arrow.uturn.backward').action()
+    button(far.v,'今天').action()
     const stage = read(), target = stage.slots.find(s => s.position === stage.pager.preview.index)
     const check = slot => {
       const cell = all(slot.children,vType(slot.children,'DayCell')).find(c=>c.props.d.month===10 && c.props.d.day===Number(day))
@@ -1255,7 +1262,7 @@ test('返回后新导航不被迟到的挂载回调抢走，缺失挂载通知�
     const read = monthPager('2026-12-19T04:00:00Z')
     const start=read()
     button(start.v,'chevron.left').action()
-    button(read().v,'arrow.uturn.backward').action()
+    button(read().v,'今天').action()
     const stage=read(),r=stage.r
     if(action==='legacy') delete r.env.withAnimation
     assert.equal(r.timers.get(stage.pager.commitPreview),900)
@@ -1328,7 +1335,7 @@ test('录屏回归：从2026年12月翻到2027年9月再返回，每次落定只
     drag.onEnded(motion(211)); check(read(358),i)
   }
   assert.equal(firstRow(),'28,29,30,31,1,2,3')
-  button(read(358).v,'arrow.uturn.backward').action()
+  button(read(358).v,'今天').action()
   await read.finishReturn()
   check(read(358),0)
 })
@@ -1344,7 +1351,7 @@ test('快速交替滑动和点击箭头，始终整页停稳，回今天的预�
     assert.equal(read().turn,i+1)
     assert.equal(read().seconds,0.2)
   }
-  button(read().v,'arrow.uturn.backward').action()
+  button(read().v,'今天').action()
   const stage=read()
   stage.drag.onEnded(motion(10))
   assert.equal(read().pager.preview,stage.pager.preview)
@@ -1363,7 +1370,7 @@ test('录屏回归：从2026年10月和2027年3月回到12月，标题、按钮�
     for(let i=0;i<Math.abs(distance);i++) button(read(358).v,distance<0?'chevron.left':'chevron.right').action()
     const far=read(358)
     assert.equal(far.title,distance<0?'2026年 10月':'2027年 3月')
-    button(far.v,'arrow.uturn.backward').action()
+    button(far.v,'今天').action()
     const stage=read(358)
     const target=stage.slots.find(s=>s.position===stage.pager.preview.index)
     assert.equal(stage.track.offset.x,far.track.offset.x)
@@ -1371,7 +1378,7 @@ test('录屏回归：从2026年10月和2027年3月回到12月，标题、按钮�
     stage.grid.overlay.props.onAppear()
     const start=read(358)
     assert.equal(start.title,first.title)
-    assert(!all(start.v,'Image').some(n=>n.props.systemName==='arrow.uturn.backward'))
+    assert.equal(all(start.v,'Button').filter(n=>all(n,'Text').some(t=>t.props.children==='今天')).length,1)
     assert.equal(start.track.offset.x-stage.track.offset.x,Math.sign(distance)*358)
     assert.equal(start.current.children,target.children)
     assert.equal(start.preview.children,far.current.children)
@@ -1406,7 +1413,7 @@ test('普通倒班保存前检查基线：其他窗口改名、改起算日、�
     const old={...s.defaultShifts(),enabled:true,cycleRule:'list-daily-v1',anchorDate:'2026-11-30',anchorIndex:0}
     r.store.set(k,old)
     const draw=shiftScreen(r), list=draw()
-    all(list,'Picker')[0].props.onChanged(0)
+    all(list,'Toggle')[0].props.onChanged(false)
     const latest=JSON.parse(JSON.stringify(old))
     if(change==='name') latest.shifts[0].name='外勤'
     if(change==='anchor') latest.anchorDate='2026-12-14'
@@ -1415,7 +1422,7 @@ test('普通倒班保存前检查基线：其他窗口改名、改起算日、�
     list.props.onDisappear()
     assert.equal(r.store.get(k),change==='delete'?undefined:latest)
     draw().props.onAppear()
-    assert.equal(all(draw(),'Picker').length,0)
+    assert.equal(all(draw(),'Toggle').length,0)
     assert.match(JSON.stringify(draw()),/本次未覆盖/)
     const get=r.Storage.get
     r.Storage.get=x=>{if(x===k) throw Error('unreadable');return get(x)}
@@ -1423,11 +1430,11 @@ test('普通倒班保存前检查基线：其他窗口改名、改起算日、�
     assert.match(JSON.stringify(draw()),/草稿仍保留/)
     r.Storage.get=get
     button(draw(),'放弃草稿并载入最新排班').action()
-    if(change==='invalid') assert.equal(all(draw(),'Picker').length,0)
+    if(change==='invalid') assert.equal(all(draw(),'Toggle').length,0)
     else {
-      const picker=all(draw(),'Picker')[0]
-      assert.equal(picker.props.value,change==='delete'?0:1)
-      picker.props.onChanged(change==='delete'?1:0)
+      const picker=all(draw(),'Toggle')[0]
+      assert.equal(picker.props.value,change!=='delete')
+      picker.props.onChanged(change==='delete')
       draw().props.onDisappear()
       const saved=s.readShifts().config
       assert.equal(saved.enabled,change==='delete')
@@ -1444,13 +1451,13 @@ test('保存前临时不可读时原倒班不变，恢复后可沿用草稿重�
   const old={...s.defaultShifts(),enabled:true,cycleRule:'list-daily-v1',anchorDate:'2026-11-30',anchorIndex:0}
   r.store.set(k,old)
   const draw=shiftScreen(r), get=r.Storage.get
-  all(draw(),'Picker')[0].props.onChanged(0)
+  all(draw(),'Toggle')[0].props.onChanged(false)
   r.Storage.get=x=>x===k?null:get(x)
   draw().props.onDisappear()
   assert.equal(r.store.get(k),old)
   r.Storage.get=get
   draw().props.onAppear()
-  assert.equal(all(draw(),'Picker')[0].props.value,0)
+  assert.equal(all(draw(),'Toggle')[0].props.value,false)
   draw().props.onDisappear()
   assert.equal(s.readShifts().config.enabled,false)
   assert.equal(s.readShifts().config.anchorDate,old.anchorDate)
@@ -1470,7 +1477,7 @@ test('外观初读失败只回退显示；改动前复读，失败拒写，恢�
     }
     r.load('index.tsx')
     const node=settings(r.home()),state=[], draw=()=>r.render(node,state)
-    const pick=all(draw(),'Picker')[1]
+    const pick=all(draw(),'Picker').find(n=>n.props.title==='休班显示')
     pick.props.onChanged('dot')
     assert.equal(status(draw()),'error')
     assert.equal(r.store.get(k),legacy?undefined:value)
@@ -1556,7 +1563,7 @@ test('北京时间跨日回今天：时钟先到、挂载先到或仅兜底到�
     const read=monthPager(from+'T15:59:55.000Z'),first=read(),r=first.r
     button(first.v,direction===1?'chevron.right':'chevron.left').action()
     r.setTime(from+'T15:59:59.950Z')
-    button(read().v,'arrow.uturn.backward').action()
+    button(read().v,'今天').action()
     const stage=read(),clock=[...r.timers].find(([,delay])=>delay===5500)[0]
     const appear=stage.grid.overlay.props.onAppear
     let reloads=0
@@ -1574,7 +1581,7 @@ test('北京时间跨日回今天：时钟先到、挂载先到或仅兜底到�
     assert.equal(now.cells[14].props.today,to)
     assert.equal(now.cells[14].props.selected,to)
     assert.equal(now.current.offset.x,0)
-    assert(!all(now.v,'Image').some(n=>n.props.systemName==='arrow.uturn.backward'))
+    assert.equal(all(now.v,'Button').filter(n=>all(n,'Text').some(t=>t.props.children==='今天')).length,1)
     appear();stage.pager.commitPreview()
     assert.equal(read().title,label)
     assert.equal(read().cells[14].props.selected,to)
@@ -1588,7 +1595,7 @@ test('从远月返回再反向：预装邻月节点复用，连续点击与滑�
     const arrow=(v,d)=>button(v,d===1?'chevron.right':'chevron.left').action()
     for(let i=0;i<Math.abs(distance);++i) arrow(first.v,Math.sign(distance))
     const far=read()
-    button(far.v,'arrow.uturn.backward').action()
+    button(far.v,'今天').action()
     const stage=read()
     assert.equal(stage.current.children,far.current.children)
     stage.grid.overlay.props.onAppear()
@@ -1737,5 +1744,112 @@ test('连续短滑支持慢停、无预测和轻甩；不足12pt、纵滑、回�
     // 既有长滑的纵向容差不因短滑放宽而收紧。
     first.drag.onEnded(swipeSample(70,5,115,90,1720))
     assert.equal(read().title,'2027年 1月')
+  }
+})
+
+test('纯色首页切换外观不写设置、不重建日期页；标题、印章、齿轮和常驻今天均可用', () => {
+  for (const scheme of ['light', 'dark']) {
+    const read=monthPager('2026-12-23T01:00:00Z',true,r=>{r.api.useColorScheme=()=>scheme})
+    const first=read(), {r}=first
+    const heading=all(first.v,'Text').filter(n=>n.props.font?.name==='SongtiSC-Bold')
+    assert.deepEqual(heading.map(n=>n.props.children),['十二月','丙','午'])
+    assert.equal(first.v.props.preferredColorScheme,undefined)
+    assert.equal(all(tools(first.v),'Image')[0].props.systemName,'gearshape')
+    assert.equal(r.render(settings(first.v)).props.navigationTitle,'日历设置')
+    assert.equal(all(first.v,'ScrollView')[0].props.background.light,'#f4f3ee')
+    assert.equal(all(first.v,'ScrollView')[0].props.background.dark,'#101e2a')
+    button(tools(first.v),scheme==='light'?'moon.stars':'sun.max').action()
+    const after=read()
+    assert.equal(after.v.props.preferredColorScheme,scheme==='light'?'dark':'light')
+    assert.equal(after.current.children,first.current.children)
+    assert.equal(after.drag,first.drag)
+    button(after.v,'今天').action()
+    assert.equal(read().turn,0)
+    assert(!r.store.has('calendar.appearance.v2'));assert(!r.store.has('calendar.shifts.v1'))
+  }
+})
+
+test('选日节气卡按北京时间计算：冬至、跨年小寒、闰年和支持范围末端',()=>{
+  const read=monthPager('2026-12-23T01:00:00Z'),v=read(),{r}=v
+  const text=()=>all(r.render(read().detail),'Text').map(n=>n.props.children)
+  assert(text().includes('还有 13 天'));assert(text().includes('小寒'));assert(text().includes('1月5日 · 星期二'))
+  const winter=v.cells.find(n=>n.props.d.day===22)
+  r.render(winter).props.onTapGesture();assert(text().includes('冬至'));assert(text().includes('当日节气'))
+  assert.equal(all(r.render(read().detail),'SVG').length,1)
+  const c=r.load('calendar.ts'),{seasonFor}=r.load('date-detail.tsx')
+  for(const d of [{year:1901,month:1,day:1},{year:2028,month:2,day:29},{year:2026,month:12,day:31}]){
+    const term=seasonFor(d);assert(term.gap>=0&&term.gap<18)
+    assert.equal(c.dayDiff(d,term.date),term.gap);assert.equal(c.dayInfo(term.date).term,term.name)
+  }
+  assert.equal(seasonFor({year:2099,month:12,day:31}),null)
+})
+
+test('七天预览按已保存起算日显示；仅改名不重排，调整顺序立即预览，返回才写入',()=>{
+  const r=runtime(),s=r.load('shifts.ts')
+  r.setTime('2026-12-23T01:00:00Z')
+  const saved={...s.defaultShifts(),enabled:true,anchorDate:'2026-12-21',anchorIndex:0,cycleRule:'list-daily-v1'}
+  r.store.set(s.SHIFTS_KEY,saved)
+  const draw=shiftScreen(r)
+  function names(){
+    const list=draw(),node=all(list,vType(list,'RosterWeek'))[0],week=r.render(node)
+    return all(week,vType(week,'ShiftBadge')).map(n=>n.props.shift.name)
+  }
+  assert.deepEqual(names(),['下夜','休息','白班','上夜','下夜','休息','白班'])
+  const row=all(draw(),'ForEach')[0].props.itemBuilder(2)
+  all(row,'TextField')[0].props.onChanged('调度夜班')
+  assert.equal(names()[0],'调度夜班')
+  all(draw(),'ForEach')[0].props.onMove([0],2)
+  assert.deepEqual(names(),['上夜','白班','调度夜班','休息','上夜','白班','调度夜班'])
+  assert.equal(r.store.get(s.SHIFTS_KEY),saved)
+  draw().props.onDisappear()
+  const actual=s.readShifts().config
+  assert.equal(actual.anchorDate,'2026-12-23');assert.equal(s.shiftOn({year:2026,month:12,day:23},actual).name,'上夜')
+})
+
+test('小号今日日卡使用纯色，星期与班次同行，大日期旁保留法定休班',async()=>{
+  const r=runtime(),s=r.load('shifts.ts')
+  r.setTime('2026-10-01T04:00:00Z')
+  const cfg={...s.defaultShifts(),enabled:true,anchorDate:'2026-10-01',anchorIndex:0}
+  cfg.shifts[0].name='调度白班';r.store.set(s.SHIFTS_KEY,cfg)
+  r.load('widget.tsx');await tick();const v=r.widget().v
+  assert.equal(v.props.widgetBackground.light,'#fffefa');assert.equal(v.props.widgetBackground.dark,'#192b39')
+  const rows=all(v,'HStack')
+  assert.equal(all(rows[0],'Text')[0].props.children,'星期四')
+  const badge=all(rows[0],vType(rows[0],'ShiftBadge'))[0]
+  assert.equal(badge.props.shift.name,'调度白班');assert.equal(badge.props.width,49)
+  assert.deepEqual(all(rows[1],'Text').map(t=>t.props.children),['1','休'])
+  assert.equal(all(v,'Text').at(-1).props.children,'2026年10月')
+})
+
+test('中大号组件双栏标题与班次净空：三档屏宽、七种周首、日夜配色、两种今日底形与角标',()=>{
+  const r=runtime(),cal=r.load('calendar.ts'),s=r.load('shifts.ts'),w=r.load('render.ts')
+  const cfg={...s.defaultShifts(),enabled:true,anchorDate:'2026-10-01',anchorIndex:0}
+  cfg.shifts[0]={...cfg.shifts[0],name:'调度白班',style:'transparent'}
+  const date={year:2026,month:10,day:1}
+  const holidays=[r.load('holidays.ts').localHoliday(2026,{get:()=>null})]
+  for(const mode of ['month','week']) for(const [width,height] of (mode==='month'?[[260,260],[306,322],[332,326]]:[[260,117],[306,134],[332,146]])){
+    for(let start=0;start<7;start++) for(const todayShape of ['circle','square']) for(const holidayStyle of ['text','dot']){
+      const opts={...cal.defaultAppearance(),weekStart:start,todayShape,holidayStyle},labels=[]
+      const code=w.renderCalendarSVG(date,holidays,mode,opts,width,height,labels,cfg),day=w.lightSVG(code)
+      assert.equal(labels.length,mode==='month'?42:14)
+      assert(code.includes('fill="#192b39"'));assert(day.includes('fill="#fffefa"'))
+      for(const xml of [code,day]){
+        assert.match(xml,/text-anchor="start"[^>]+>2026年10月|text-anchor="start"[^>]+>10月1日 周四/)
+        assert(xml.includes('text-anchor="end"'));assert(xml.includes(cal.dayInfo(date).footer))
+        assert(!/NaN|undefined|<image\b/.test(xml))
+        const mark=xml.match(/<(circle|rect) data-role="today"[^>]+>/)[0]
+        const n=(el,name)=>+el.match(new RegExp(' '+name+'="([0-9.]+)"'))[1]
+        const bottom=todayShape==='circle'?n(mark,'cy')+n(mark,'r'):n(mark,'y')+n(mark,'height')
+        const tag=xml.match(/<g data-role="shift" data-date="2026-10-01"[^>]*><rect[^>]*>/)[0]
+        assert(n(tag,'y')-bottom>=1.99);assert(xml.includes('调度白班'))
+        const tags=[...xml.matchAll(/<g data-role="shift"[^>]*><rect[^>]*>/g)].map(m=>m[0])
+        const marks=[...xml.matchAll(holidayStyle==='text'?/<text [^>]+>休<\/text>/g:/<circle data-role="holiday"[^>]+>/g)].map(m=>m[0]);assert(marks.length)
+        for(const m of marks){
+          const baseline=holidayStyle==='text'?n(m,'y'):n(m,'cy')+3
+          const last=tags.filter(t=>n(t,'y')<baseline).at(-1)
+          if(last)assert(baseline-7>n(last,'y')+n(last,'height'))
+        }
+      }
+    }
   }
 })

@@ -1,4 +1,4 @@
-import { Button, Capsule, Circle, DragGesture, GeometryReader, HStack, Image, Navigation, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, ScrollView, Spacer, Text, VStack, ZStack, useEffect, useMemo, useState } from 'scripting'
+import { Button, Capsule, Circle, DragGesture, GeometryReader, HStack, Image, Navigation, NavigationLink, NavigationStack, Rectangle, RoundedRectangle, Script, ScrollView, Spacer, Text, VStack, ZStack, useColorScheme, useEffect, useMemo, useState } from 'scripting'
 import type { VirtualNode } from 'scripting'
 import { Appearance, CivilDate, WEEKDAY_NAMES, addDays, chinaToday, clampCalendarDate, dateKey, dayInfo, inCalendarRange, isWeekend, monthGrid, readAppearance, weekOrder } from './calendar'
 import { HolidayResult, holidayOn, holidayYears } from './holidays'
@@ -7,7 +7,7 @@ import { requestWidgetRefresh } from './widget-refresh'
 import { DateDetail } from './date-detail'
 import { SettingsPage } from './settings'
 import { ShiftRead, ShiftSettings, readShifts, shiftOn } from './shifts'
-import { ShiftBadge } from './shift-badge'
+import { card, cinnabar, faded, ink, jade, monthNames, muted, paper, rest, rule, secondary, selection, song, todayRed, work } from './theme'
 import { ShiftEditor, createShiftEditor } from './shift-editor'
 import { CALENDAR_TODAY_CORNER } from './calendar-geometry'
 import { HOME_CELL_HEIGHT, homeCellLayout } from './home-cell-layout'
@@ -20,17 +20,14 @@ declare const AppEvents: {
   }
 } | undefined
 
-const CARD_BG = { light: '#ffffff', dark: '#1c1c1e' }
-const CARD_BORDER = { light: 'rgba(60, 60, 67, 0.08)', dark: 'rgba(255, 255, 255, 0.08)' }
-const CARD_SHADOW = { color: 'rgba(0, 0, 0, 0.045)', radius: 10, x: 0, y: 3 }
-const SELECTED_BG = { light: '#e5e5ea', dark: '#3a3a3c' }
+const CARD_SHADOW = { color: 'rgba(25, 45, 50, 0.045)', radius: 9, x: 0, y: 3 }
 
 function Card({ padding = 16, children }: {
   padding?: number | { top?: number; bottom?: number; leading?: number; trailing?: number }
   children?: VirtualNode | VirtualNode[]
 }) {
   return <VStack alignment="leading" spacing={0} padding={padding} frame={{ maxWidth: 'infinity', alignment: 'leading' }}
-    background={<RoundedRectangle cornerRadius={18} fill={CARD_BG} stroke={{ shapeStyle: CARD_BORDER, strokeStyle: { lineWidth: 0.5 } }} />}
+    background={<RoundedRectangle cornerRadius={23} fill={card} />}
     shadow={CARD_SHADOW}>
     {children}
   </VStack>
@@ -155,29 +152,29 @@ function DayCell({ g, d, month, today, selected, holidays, settings, shifts, onS
   }
   const info = dayInfo(d), isToday = info.key === today, isSelected = info.key === selected && !isToday
   const outside = d.month !== month, mark = holidayOn(d, holidays), shift = shiftOn(d, shifts)
-  const dim = outside ? 0.35 : isWeekend(info.weekday) ? 0.55 : 1
-  const color = isToday ? 'white' : 'label'
-  const label = isToday || info.lunarDay === 1 ? info.lunarLabel : info.label
-  const markColor = mark?.isOffDay ? '#55a9ff' : '#ffad52'
-  const calendarOpacity = shift ? { opacity: isToday ? 1 : dim } : {}
+  const color = isToday ? 'white' : isSelected ? ink : outside ? faded : isWeekend(info.weekday) ? secondary : ink
+  const lunarColor = isToday || isSelected ? color : info.festivals.length ? cinnabar : outside ? faded : info.term ? jade : muted
+  const label = isToday ? info.lunarLabel : info.label
+  const markColor = mark?.isOffDay ? rest : work
   const todayFrame = { width: g.todayDiameter, height: g.todayDiameter }
   const todayPosition = { x: g.x, y: g.todayCenterY }
   const light = shift ? shiftPaint(shift, 'light') : null, dark = shift ? shiftPaint(shift, 'dark') : null
-  return <ZStack frame={{ width: g.width, height: g.height }} opacity={shift ? 1 : isToday ? 1 : dim}
+  return <ZStack frame={{ width: g.width, height: g.height }}
     contentShape="rect" onTapGesture={() => onSelect(d)}>
     {/* 今日与非今日选择共用同一几何底形，避免整格background把灰圈中心移向班次。 */}
     {isToday || isSelected ? settings.todayShape === 'circle'
-      ? <Circle {...(isToday ? {} : calendarOpacity)} fill={isToday ? '#e74748' : SELECTED_BG} frame={todayFrame} position={todayPosition} />
-      : <RoundedRectangle {...(isToday ? {} : calendarOpacity)} cornerRadius={CALENDAR_TODAY_CORNER}
-          fill={isToday ? '#e74748' : SELECTED_BG} frame={todayFrame} position={todayPosition} /> : null}
-    <Text {...calendarOpacity} font={18} fontWeight="semibold" foregroundStyle={color} lineLimit={1}
+      ? <Circle fill={isToday ? todayRed : selection} frame={todayFrame} position={todayPosition} />
+      : <RoundedRectangle cornerRadius={CALENDAR_TODAY_CORNER}
+          fill={isToday ? todayRed : selection} frame={todayFrame} position={todayPosition} /> : null}
+    <Text font={18} fontWeight={isToday || isSelected ? 'semibold' : 'medium'} foregroundStyle={color} lineLimit={1}
       frame={{ width: g.width, height: 22 }} position={{ x: g.x, y: g.dateCenterY }}>{String(d.day)}</Text>
-    <Text {...calendarOpacity} font={10} fontWeight="medium" foregroundStyle={color} lineLimit={1} minScaleFactor={0.6}
+    <Text font={10} fontWeight="medium" foregroundStyle={lunarColor} lineLimit={1} minScaleFactor={0.6}
       frame={{ width: Math.max(0, g.width - 6), height: 12 }} position={{ x: g.x, y: g.lunarCenterY }}>{label}</Text>
-    {info.lunarDay === 1 ? <Rectangle {...calendarOpacity} fill={isToday ? 'white' : '#e74748'}
-      frame={{ width: 12, height: 2 }} position={{ x: g.x, y: g.lunarLineY }} /> : null}
     {/* 休/班保持在公历数字右上角相对位置，并在窄屏格宽下自动钳制防止越出格右缘。 */}
-    {mark ? <Text {...calendarOpacity} font={9} fontWeight="heavy" foregroundStyle={markColor} lineLimit={1} fixedSize
+    {mark && (isToday || isSelected) ? <Circle fill={card}
+      frame={settings.holidayStyle === 'dot' ? { width: 9, height: 9 } : { width: 12, height: 12 }}
+      position={{ x: g.holidayX, y: g.holidayY }} /> : null}
+    {mark ? <Text font={9} fontWeight="bold" foregroundStyle={markColor} lineLimit={1} fixedSize
       position={{ x: g.holidayX, y: g.holidayY }}>{settings.holidayStyle === 'dot' ? '●' : mark.isOffDay ? '休' : '班'}</Text> : null}
     {/* 背景本身明确col−10，不依赖Text intrinsic宽或frame/background修饰器执行顺序。 */}
     {shift && light && dark ? <RoundedRectangle cornerRadius={3} fill={{ light: light.background, dark: dark.background }}
@@ -302,7 +299,7 @@ function MonthBody({ pager, days, today, selected, holidays, settings, shifts }:
         return mark ? (mark.isOffDay ? '休' : '班') : '-'
       }).join('')
       if (cached?.signature === signature) return cached.node
-      const node = <VStack key={id} spacing={ROW_GAP} frame={frame} transition={instant} background={CARD_BG}>
+      const node = <VStack key={id} spacing={ROW_GAP} frame={frame} transition={instant} background={card}>
         {Array.from({ length: 6 }, (_, i) => <HStack spacing={0}>
           {dates.slice(i * 7, i * 7 + 7).map(d => <DayCell g={g} d={d} month={month.month} today={today} selected={selection}
             holidays={holidays} settings={settings} shifts={shifts} onSelect={date => select(month, date)} />)}
@@ -355,9 +352,9 @@ function MonthBody({ pager, days, today, selected, holidays, settings, shifts }:
     }} onDisappear={() => { gate.visible = false; interrupt() }}>
     <HStack spacing={0}>
       {weekOrder(settings.weekStart).map(day => <Text font={13} fontWeight="medium" frame={{ maxWidth: 'infinity' }}
-        foregroundStyle={isWeekend(day) ? 'tertiaryLabel' : 'secondaryLabel'}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
+        foregroundStyle={isWeekend(day) ? jade : secondary}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
     </HStack>
-    <Rectangle fill="separator" frame={{ maxWidth: 'infinity', height: 0.5 }} opacity={0.55} />
+    <Rectangle fill={rule} frame={{ maxWidth: 'infinity', height: 0.5 }} />
     <VStack spacing={0} frame={{ maxWidth: 'infinity', height: GRID_HEIGHT }}>
       <GeometryReader>{proxy => grid(proxy.size.width)}</GeometryReader>
     </VStack>
@@ -367,6 +364,9 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   initialSettings: Appearance; initialShifts: ShiftRead; initialEditor: ShiftEditor
 }) {
   const dismiss = Navigation.useDismiss()
+  const systemScheme = typeof useColorScheme === 'function' ? useColorScheme() : 'light'
+  const [override, setOverride] = useState<'light' | 'dark' | undefined>(undefined)
+  const dark = (override ?? systemScheme) === 'dark'
   const [today, setToday] = useState(chinaToday())
   const todayKey = dateKey(today), safeToday = clampCalendarDate(today)
   const [settings, setSettings] = useState(initialSettings)
@@ -436,64 +436,65 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
     returnToday(current)
   }
   const todayInfo = inCalendarRange(today) ? dayInfo(today) : null
-  const todayShift = shiftOn(today, shiftState.config)
   const selectedKey = dateKey(selected)
-  const isViewingToday = view.year === safeToday.year && view.month === safeToday.month && selectedKey === dateKey(safeToday)
-  return <NavigationStack>
-    <ScrollView background="systemGroupedBackground"
+  const thisMonth = todayInfo && view.year === today.year && view.month === today.month
+  const stamp = (thisMonth ? todayInfo : dayInfo(view)).footer.slice(0, 2)
+  const themeButton = <Button title="" systemImage={dark ? 'sun.max' : 'moon.stars'}
+    action={() => setOverride(dark ? 'light' : 'dark')} />
+  return <NavigationStack preferredColorScheme={override}>
+    <ScrollView background={paper}
       toolbar={{
         cancellationAction: <Button title="" systemImage="xmark" action={dismiss} />,
-        topBarTrailing: <NavigationLink destination={<SettingsPage
+        topBarTrailing: [themeButton, <NavigationLink destination={<SettingsPage
           settings={settings} setSettings={setSettings}
           shiftState={shiftState} setShiftState={setShiftState}
           shiftEditor={shiftEditor} holidays={holidays}
           onRefreshHolidays={refreshHolidays}
           onClearHolidays={clearHolidays} />}>
-          <Image systemName="ellipsis.circle" />
-        </NavigationLink>,
+          <Image systemName="gearshape" />
+        </NavigationLink>],
       }}>
-      <VStack alignment="leading" spacing={14} padding={{ leading: 14, trailing: 14, top: 6, bottom: 24 }}>
-        <HStack spacing={12} padding={{ leading: 4, trailing: 4 }}>
-          <VStack alignment="leading" spacing={3} contentShape="rect" onTapGesture={jumpToday}>
-            <Text font={28} fontWeight="bold" foregroundStyle="label" monospacedDigit>{`${today.year}年${today.month}月${today.day}日`}</Text>
-            {todayInfo ? <Text font={13} foregroundStyle="secondaryLabel">{`周${WEEKDAY_NAMES[todayInfo.weekday]} · ${todayInfo.footer}`}</Text> : null}
-          </VStack>
-          <Spacer />
-          {!isViewingToday ? <Button buttonStyle="plain" action={jumpToday}>
-            <HStack spacing={4} padding={{ top: 6, bottom: 6, leading: 11, trailing: 11 }}
-              background={<Capsule fill={{ light: '#fdecec', dark: 'rgba(231, 71, 72, 0.22)' }} />}>
-              <Image systemName="arrow.uturn.backward" font={11} fontWeight="semibold" foregroundStyle="#e74748" />
-              <Text font={13} fontWeight="semibold" foregroundStyle="#e74748">今天</Text>
+      <VStack alignment="leading" spacing={13} padding={{ leading: 13, trailing: 13, top: 4, bottom: 20 }}>
+        <HStack alignment="bottom" spacing={6} padding={{ leading: 7, trailing: 6, bottom: 3 }}>
+          <VStack alignment="leading" spacing={4} contentShape="rect" onTapGesture={jumpToday}>
+            <HStack spacing={7}>
+              <Text font={15} fontWeight="semibold" foregroundStyle={ink} monospacedDigit>{`${view.year}年`}</Text>
+              {todayInfo ? <Rectangle fill={selection} frame={{ width: 1, height: 13 }} /> : null}
+              {todayInfo ? <Text font={12} foregroundStyle={secondary} lineLimit={1} minScaleFactor={0.7}>
+                {`${thisMonth ? '' : '今 '}${today.month}/${today.day} 周${WEEKDAY_NAMES[todayInfo.weekday]}`}
+              </Text> : null}
             </HStack>
-          </Button> : todayShift ? <ShiftBadge shift={todayShift} width={48} height={22} font={11} insetText /> : null}
+            <HStack spacing={7}>
+              <Text font={song(36)} foregroundStyle={ink} lineLimit={1} minScaleFactor={0.72}>{monthNames[view.month - 1]}</Text>
+              <VStack spacing={0} frame={{ width: 17, height: 31 }}
+                background={<RoundedRectangle cornerRadius={4} fill="#c14e39" />}>
+                {stamp.split('').map(c => <Text font={song(11)} foregroundStyle="#fff4db">{c}</Text>)}
+              </VStack>
+            </HStack>
+          </VStack>
+          <Spacer minLength={0} />
+          <HStack spacing={0} background={<Capsule fill={card} />} shadow={CARD_SHADOW}>
+            <Button buttonStyle="plain" action={() => move(-1)}>
+              <Image systemName="chevron.left" font={14} fontWeight="semibold" foregroundStyle={ink}
+                frame={{ width: 39, height: 40 }} contentShape="rect" />
+            </Button>
+            <Rectangle fill={rule} frame={{ width: 1, height: 16 }} />
+            <Button buttonStyle="plain" action={jumpToday}>
+              <Text font={14} fontWeight="semibold" foregroundStyle={cinnabar}
+                frame={{ width: 46, height: 40 }} contentShape="rect">今天</Text>
+            </Button>
+            <Rectangle fill={rule} frame={{ width: 1, height: 16 }} />
+            <Button buttonStyle="plain" action={() => move(1)}>
+              <Image systemName="chevron.right" font={14} fontWeight="semibold" foregroundStyle={ink}
+                frame={{ width: 39, height: 40 }} contentShape="rect" />
+            </Button>
+          </HStack>
         </HStack>
-
-        <Card padding={{ top: 14, bottom: 12, leading: 8, trailing: 8 }}>
-          <VStack spacing={10} frame={{ maxWidth: 'infinity' }}>
-            <HStack spacing={16} padding={{ leading: 8, trailing: 8 }} frame={{ maxWidth: 'infinity' }}>
-              <Button buttonStyle="plain" action={() => move(-1)}>
-                <ZStack frame={{ width: 32, height: 32 }}>
-                  <Circle fill="tertiarySystemFill" frame={{ width: 32, height: 32 }} />
-                  <Image systemName="chevron.left" font={13} fontWeight="semibold" foregroundStyle="#e74748" />
-                </ZStack>
-              </Button>
-              <Spacer />
-              <Text font={19} fontWeight="semibold" foregroundStyle="label" monospacedDigit>{`${view.year}年 ${view.month}月`}</Text>
-              <Spacer />
-              <Button buttonStyle="plain" action={() => move(1)}>
-                <ZStack frame={{ width: 32, height: 32 }}>
-                  <Circle fill="tertiarySystemFill" frame={{ width: 32, height: 32 }} />
-                  <Image systemName="chevron.right" font={13} fontWeight="semibold" foregroundStyle="#e74748" />
-                </ZStack>
-              </Button>
-            </HStack>
-
-            <MonthBody pager={pager} days={days} today={todayKey} selected={selectedKey}
-              holidays={holidays} settings={settings} shifts={shiftState.config} />
-          </VStack>
+        <Card padding={{ top: 15, bottom: 13, leading: 9, trailing: 9 }}>
+          <MonthBody pager={pager} days={days} today={todayKey} selected={selectedKey}
+            holidays={holidays} settings={settings} shifts={shiftState.config} />
         </Card>
-
-        <Card padding={14}>
+        <Card padding={16}>
           <DateDetail today={today} selected={selected} holidays={holidays} shifts={shiftState.config} />
         </Card>
       </VStack>

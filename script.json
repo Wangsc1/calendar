@@ -3,13 +3,13 @@
   "iconImage": "https://raw.githubusercontent.com/Wangsc1/calendar/main/assets/icon-84.png",
   "icon": "calendar.circle.fill",
   "color": "#e74748",
-  "version": "1.8.53",
-  "description": "Chinese lunar and rotating shift calendar with solar terms, holiday updates, home screen widgets and light/dark themes",
+  "version": "1.9.0",
+  "description": "Chinese lunar and shift calendar with solar term countdowns, seven-day shift previews and light/dark widgets",
   "localizedNames": {
     "zh": "日历"
   },
   "localizedDescriptions": {
-    "zh": "农历与倒班日历：首页及日、周、月小组件，支持节气、休班、班次排序循环、假日自动刷新与日夜外观"
+    "zh": "纯色农历与倒班日历：节气倒计时、七天班次预览、假日自动刷新，支持浅深色及日、周、月与锁屏小组件"
   },
   "remoteResource": {
     "url": "https://github.com/Wangsc1/calendar"

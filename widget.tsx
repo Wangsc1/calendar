@@ -1,8 +1,9 @@
-import { Capsule, HStack, Spacer, SVG, Text, VStack, ZStack, Widget, gradient } from 'scripting'
+import { Capsule, HStack, Spacer, SVG, Text, VStack, ZStack, Widget } from 'scripting'
 import { chinaToday, layoutDates, nextChinaMidnight, dayInfo, MIN_YEAR, MAX_YEAR, readAppearance, widgetLayout, WEEKDAY_NAMES } from './calendar'
 import { holidayOn, holidayYears, loadHoliday, localHoliday, scriptingHolidayIO } from './holidays'
-import { DateLabel, lightSVG, renderCalendarSVG } from './render'
+import { DateLabel, lightSVG, nativeDayColor, renderCalendarSVG } from './render'
 import { readShifts, shiftOn } from './shifts'
+import { card, cinnabar, ink, rest, restWash, secondary, work, workWash } from './theme'
 import { ShiftBadge } from './shift-badge'
 
 async function run() {
@@ -18,7 +19,7 @@ async function run() {
   const range = layoutDates(today, mode, settings.weekStart)
   const reload = { reloadPolicy: { policy: 'after' as const, date: nextChinaMidnight(now) } }
   if (range.some(d => d.year < MIN_YEAR || d.year > MAX_YEAR)) {
-    Widget.present(<Text widgetBackground={{ light: '#ffffff', dark: '#28282a' }}>农历支持1901—2099年；当前范围超出边界</Text>, reload)
+    Widget.present(<Text widgetBackground={card}>农历支持1901—2099年；当前范围超出边界</Text>, reload)
     return
   }
   if (accessory) {
@@ -52,41 +53,35 @@ async function run() {
   if (mode === 'day') {
     // 小号使用原生文字和系统小组件边距，避免SVG在内容区内被二次缩放。
     const i = dayInfo(today), mark = holidayOn(today, holidays)
-    const [yearInfo, lunarInfo] = i.footer.split(' ')
-    const markColor = mark?.isOffDay
-      ? { light: '#1d72d8', dark: '#6eb8ff' }
-      : { light: '#c96a09', dark: '#ffb76b' }
-    const markBg = mark?.isOffDay
-      ? { light: '#e8f3ff', dark: 'rgba(85, 169, 255, 0.22)' }
-      : { light: '#fff2e2', dark: 'rgba(255, 173, 82, 0.22)' }
-    // 预览实测内容贴边，按右侧参考卡约10.2%内边距显式留白。
-    const inset = Math.round(Math.min(size.width, size.height) * 0.102)
-    const dateText = <Text font={76} fontWeight="regular" foregroundStyle={{ light: '#1c1c1e', dark: '#ffffff' }} lineLimit={1} minScaleFactor={0.7}
-      frame={{ height: 55 }} padding={{ top: 4, bottom: 4 }}>{String(today.day)}</Text>
+    const side = Math.min(size.width, size.height)
+    const inset = Math.round(side * .095)
+    const markColor = mark?.isOffDay ? rest : work
+    // 班次在星期右侧，法定休班在大日期旁，不与班次共用一个位置。
     Widget.present(<VStack alignment="leading" spacing={0}
-      padding={{ top: Math.round(inset * 0.8), bottom: Math.round(inset * 0.8), leading: inset, trailing: inset }}
-      frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'leading' }}
-      widgetBackground={{ light: gradient('linear', { colors: ['#ffffff', '#f2f2f4'], startPoint: 'top', endPoint: 'bottom' }), dark: gradient('linear', { colors: ['#242424', '#121212'], startPoint: 'top', endPoint: 'bottom' }) }}>
-      <Spacer />
-      <HStack spacing={0}>
-        <Text font={20} fontWeight="semibold" foregroundStyle="#e74748" lineLimit={1}>{`周${WEEKDAY_NAMES[i.weekday]}`}</Text>
-        <Spacer />
+      padding={{ top: inset, bottom: inset, leading: inset, trailing: inset }}
+      frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'leading' }} widgetBackground={card}>
+      <HStack spacing={4}>
+        <Text font={side * .10} fontWeight="semibold" foregroundStyle={cinnabar} lineLimit={1} minScaleFactor={0.75}>
+          {`星期${WEEKDAY_NAMES[i.weekday]}`}
+        </Text>
+        <Spacer minLength={0} />
+        {shift ? <ShiftBadge shift={shift} font={11} width={shift.name.length > 2 ? 49 : 38} height={19} insetText /> : null}
+      </HStack>
+      <Spacer minLength={0} />
+      <HStack alignment="top" spacing={4}>
+        <Text font={side * .36} fontWeight="semibold" foregroundStyle={ink} lineLimit={1} minScaleFactor={0.72}
+          frame={{ height: side * .385 }}>{String(today.day)}</Text>
         {mark ? (settings.holidayStyle === 'dot'
-          ? <Text font={10} fontWeight="bold" foregroundStyle={mark.isOffDay ? '#55a9ff' : '#ffad52'}>●</Text>
+          ? <Text font={10} fontWeight="bold" foregroundStyle={markColor}>●</Text>
           : <Text font={11} fontWeight="bold" foregroundStyle={markColor}
               padding={{ top: 2, bottom: 2, leading: 6, trailing: 6 }}
-              background={<Capsule fill={markBg} />}>{mark.isOffDay ? '休' : '班'}</Text>) : null}
+              background={<Capsule fill={mark.isOffDay ? restWash : workWash} />}>{mark.isOffDay ? '休' : '班'}</Text>) : null}
       </HStack>
-      {shift ? <HStack spacing={4}>
-        {dateText}<Spacer />
-        <ShiftBadge shift={shift} font={12} width={40} height={19} insetText />
-      </HStack> : dateText}
-      <VStack alignment="leading" spacing={0}>
-        <Text font={19} fontWeight="medium" foregroundStyle={{ light: '#1c1c1e', dark: '#ffffff' }} lineLimit={1} minScaleFactor={0.75}>{`${today.year}年${today.month}月`}</Text>
-        <Text font={19} foregroundStyle={{ light: '#3a3a3c', dark: '#d1d1d6' }} lineLimit={1} minScaleFactor={0.75}>{yearInfo}</Text>
-        <Text font={19} foregroundStyle={{ light: '#3a3a3c', dark: '#d1d1d6' }} lineLimit={1} minScaleFactor={0.75}>{lunarInfo}</Text>
+      <Spacer minLength={0} />
+      <VStack alignment="leading" spacing={2}>
+        <Text font={side * .081} fontWeight="semibold" foregroundStyle={ink} lineLimit={1} minScaleFactor={0.68}>{i.footer}</Text>
+        <Text font={side * .077} foregroundStyle={secondary} lineLimit={1} minScaleFactor={0.75}>{`${today.year}年${today.month}月`}</Text>
       </VStack>
-      <Spacer />
     </VStack>, reload)
     return
   }
@@ -95,14 +90,10 @@ async function run() {
   const labels: DateLabel[] = []
   const code = renderCalendarSVG(today, holidays, mode, settings, width, height, labels, shifts)
   // SVG坐标与ZStack同尺寸；文字基线换算为中心点（系统数字字形约0.35倍字号）。
-  const dayColor = (c: string) => c === '#ffffff' ? '#ffffff'
-    : c === '#626269' ? { light: '#c7c7cc', dark: '#626269' }
-    : c === '#94949a' ? { light: '#8e8e93', dark: '#94949a' }
-    : { light: '#1c1c1e', dark: '#f7f7f8' }
-  Widget.present(<VStack frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }} widgetBackground={{ light: '#ffffff', dark: '#141416' }}>
+  Widget.present(<VStack frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }} widgetBackground={card}>
     <ZStack frame={{ width, height }}>
       <SVG code={{ light: lightSVG(code), dark: code }} resizable scaleToFit renderingMode="original" antialiased frame={{ width, height }} />
-      {labels.map(l => <Text font={l.size} fontWeight="semibold" foregroundStyle={dayColor(l.color)} lineLimit={1}
+      {labels.map(l => <Text font={l.size} fontWeight={l.color === '#ffffff' ? 'semibold' : 'medium'} foregroundStyle={nativeDayColor(l.color)} lineLimit={1}
         fixedSize position={{ x: l.x, y: l.y - l.size * .35 }}>{l.text}</Text>)}
     </ZStack>
   </VStack>, reload)

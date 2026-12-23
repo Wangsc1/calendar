@@ -46,6 +46,15 @@ export function allocateShiftId(editor: ShiftEditor): string {
 export function orderedShiftDraft(config: ShiftSettings): ShiftSettings {
   return { ...config, cycle: config.shifts.map(s => s.id) }
 }
+// 七天预览与实际保存使用同一套起算规则。仅构造内存快照，未保存时不改写原始配置。
+export function shiftPreview(previous: ShiftSettings, draft: ShiftSettings, today = chinaToday()): ShiftSettings {
+  if (editableSnapshot(draft) === editableSnapshot(previous)) return previous
+  const structureChanged = JSON.stringify(draft.shifts.map(s => s.id)) !== JSON.stringify(previous.shifts.map(s => s.id))
+  // 标记区分旧手选基准（即使旧cycle碰巧已等于列表）与已接受新规则的存储。
+  const reset = previous.cycleRule !== 'list-daily-v1' || !previous.anchorDate || previous.anchorIndex === null || structureChanged
+  return { ...orderedShiftDraft(draft), cycleRule: 'list-daily-v1',
+    anchorDate: reset ? dateKey(today) : previous.anchorDate, anchorIndex: 0 }
+}
 export type ShiftCommit = { changed: boolean; state: ShiftRead; error: string | null }
 export function commitShiftEditor(editor: ShiftEditor): ShiftCommit {
   const failed = (message: string): ShiftCommit => {
@@ -66,13 +75,9 @@ export function commitShiftEditor(editor: ShiftEditor): ShiftCommit {
     }
     return { changed: false, state: editor.saved, error: null }
   }
-  const structureChanged = JSON.stringify(draft.shifts.map(s => s.id)) !== JSON.stringify(previous.shifts.map(s => s.id))
-  // 标记区分旧手选基准（即使旧cycle碰巧已等于列表）与已接受新规则的存储。
-  const reset = previous.cycleRule !== 'list-daily-v1' || !previous.anchorDate || previous.anchorIndex === null || structureChanged
   let value: ShiftSettings
   try {
-    value = validateShifts({ ...draft, cycleRule: 'list-daily-v1',
-      anchorDate: reset ? dateKey(chinaToday()) : previous.anchorDate, anchorIndex: 0 })
+    value = validateShifts(shiftPreview(previous, draft))
   } catch (error) { return failed(String(error).replace(/^Error: /, '')) }
   if (editor.rebuildSnapshot === undefined && JSON.stringify(value) === JSON.stringify(validateShifts(previous))) {
     editor.draft = value

@@ -1,9 +1,11 @@
-import { Button, Capsule, Circle, EditButton, EnvironmentValuesReader, ForEach, HStack, Image, List, Picker, RoundedRectangle, ScrollView, Section, Spacer, Text, TextField, VStack, ZStack, useMemo, useObservable, useState } from 'scripting'
+import { Button, Capsule, Circle, EditButton, EnvironmentValuesReader, ForEach, HStack, Image, List, Rectangle, RoundedRectangle, Toggle, ScrollView, Section, Spacer, Text, TextField, VStack, ZStack, useMemo, useObservable, useState } from 'scripting'
 import type { Observable, VirtualNode } from 'scripting'
-import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS, readShifts } from './shifts'
+import { Shift, ShiftRead, ShiftSettings, ShiftStyle, SHIFT_COLORS, LEGACY_SHIFT_COLORS, MAX_SHIFTS, readShifts, shiftOn } from './shifts'
 import { requestWidgetRefresh } from './widget-refresh'
+import { addDays, chinaToday, weekday, WEEKDAY_NAMES } from './calendar'
+import { card, cinnabar, ink, jade, paper, secondary, soft } from './theme'
 import { ShiftBadge } from './shift-badge'
-import { ShiftEditor, createShiftEditor, allocateShiftId, commitShiftEditor, orderedShiftDraft } from './shift-editor'
+import { ShiftEditor, createShiftEditor, allocateShiftId, commitShiftEditor, orderedShiftDraft, shiftPreview } from './shift-editor'
 
 // 仅合并展示色板：保留新色顺序，再追加未重复的合法旧色；不迁移任何已存颜色。
 const APPEARANCE_COLORS = [...SHIFT_COLORS, ...LEGACY_SHIFT_COLORS].filter((c, i, all) => all.findIndex(x => x.value === c.value) === i)
@@ -28,22 +30,22 @@ function ShiftColorSheet({ shift, onSelect, onClose }: {
 }) {
   return <VStack alignment="leading" spacing={14} padding={{ top: 18, bottom: 16, leading: 16, trailing: 16 }}
     frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'leading' }}
-    background="systemGroupedBackground"
+    background={paper}
     presentationDetents={[380, 'medium']}
     presentationDragIndicator="visible">
     <HStack spacing={10} frame={{ maxWidth: 'infinity' }}>
       <ShiftBadge shift={shift} width={68} height={26} font={13} insetText />
-      <Text font={17} fontWeight="semibold" foregroundStyle="label">选择颜色</Text>
+      <Text font={17} fontWeight="semibold" foregroundStyle={ink}>选择颜色</Text>
       <Spacer />
       <Button buttonStyle="plain" action={onClose}>
-        <Text font={15} fontWeight="semibold" foregroundStyle="systemBlue"
+        <Text font={15} fontWeight="semibold" foregroundStyle={jade}
           padding={{ top: 5, bottom: 5, leading: 12, trailing: 12 }}
-          background={<Capsule fill="tertiarySystemFill" />}>完成</Text>
+          background={<Capsule fill={soft} />}>完成</Text>
       </Button>
     </HStack>
     <ScrollView frame={{ maxWidth: 'infinity', maxHeight: 'infinity' }}>
       <VStack spacing={8} padding={12} frame={{ maxWidth: 'infinity' }}
-        background={<RoundedRectangle cornerRadius={16} fill={{ light: '#ffffff', dark: '#1c1c1e' }} />}>
+        background={<RoundedRectangle cornerRadius={16} fill={card} />}>
         {APPEARANCE_COLOR_ROWS.map(row => <HStack spacing={8} frame={{ maxWidth: 'infinity' }}>
           {row.map(c => c ? <ColorSwatch color={c.value} selected={shift.color === c.value}
             onSelect={() => onSelect(c.value)} />
@@ -58,31 +60,40 @@ function ShiftAppearance({ shift, onChanged, onOpenPalette, locked }: {
   onChanged: (update: Partial<Pick<Shift, 'name' | 'color' | 'style'>>) => void
   onOpenPalette: () => void
 }) {
-  return <HStack disabled={locked} opacity={locked ? 0.4 : 1} spacing={10} frame={{ maxWidth: 'infinity', height: 32 }}>
-    {(['normal', 'transparent'] as ShiftStyle[]).map(style => {
-      const selected = (shift.style ?? 'normal') === style
-      return <Button buttonStyle="plain" action={() => onChanged({ style })}>
-        <ZStack frame={{ width: 72, height: 32 }}>
-          <ShiftBadge shift={{ ...shift, style }} text={style === 'normal' ? '普通' : '透明'} width={64} height={24} font={13} />
-          <RoundedRectangle cornerRadius={7} fill="clear"
-            stroke={{
-              shapeStyle: selected ? 'systemGreen' : { light: 'rgba(60, 60, 67, 0.14)', dark: 'rgba(255, 255, 255, 0.14)' },
-              strokeStyle: { lineWidth: selected ? 2 : 0.75 },
-            }}
-            frame={{ width: 72, height: 32 }} />
-        </ZStack>
-      </Button>
-    })}
-    <Spacer />
+  return <HStack disabled={locked} opacity={locked ? 0.4 : 1} spacing={8}>
+    {!locked ? <HStack spacing={2} padding={3} background={<RoundedRectangle cornerRadius={10} fill={soft} />}>
+      {(['normal', 'transparent'] as ShiftStyle[]).map(style => {
+        const selected = (shift.style ?? 'normal') === style
+        return <Button buttonStyle="plain" action={() => onChanged({ style })}>
+          <Text font={12} fontWeight={selected ? 'semibold' : 'regular'} lineLimit={1}
+            foregroundStyle={selected ? ink : secondary} frame={{ width: 38, height: 26 }}
+            background={selected ? <RoundedRectangle cornerRadius={8} fill={card} /> : undefined}>
+            {style === 'normal' ? '普通' : '透明'}
+          </Text>
+        </Button>
+      })}
+    </HStack> : null}
     <Button buttonStyle="plain" action={onOpenPalette}>
-      <HStack spacing={6} padding={{ top: 6, bottom: 6, leading: 10, trailing: 10 }}
-        background={<Capsule fill="tertiarySystemFill" />}>
-        <Circle fill={shift.color}
-          stroke={{ shapeStyle: { light: 'rgba(60, 60, 67, 0.2)', dark: 'rgba(255, 255, 255, 0.25)' }, strokeStyle: { lineWidth: 0.5 } }}
-          frame={{ width: 12, height: 12 }} />
-        <Image systemName="chevron.down" font={11} fontWeight="semibold" foregroundStyle="secondaryLabel" />
+      <HStack spacing={5} frame={{ width: 48, height: 32 }} background={<Capsule fill={soft} />}>
+        <Circle fill={shift.color} frame={{ width: 16, height: 16 }} />
+        <Image systemName="chevron.down" font={10} fontWeight="semibold" foregroundStyle={secondary} />
       </HStack>
     </Button>
+  </HStack>
+}
+
+function RosterWeek({ previous, draft }: { previous: ShiftSettings; draft: ShiftSettings }) {
+  const today = chinaToday()
+  const preview = shiftPreview(previous, draft, today)
+  return <HStack spacing={3} padding={{ top: 4, bottom: 5 }}>
+    {Array.from({ length: 7 }, (_, i) => {
+      const date = addDays(today, i), shift = shiftOn(date, preview)
+      return <VStack spacing={4} frame={{ maxWidth: 'infinity' }}>
+        <Text font={11} foregroundStyle={secondary} lineLimit={1}>{i ? `周${WEEKDAY_NAMES[weekday(date)]}` : '今天'}</Text>
+        <Text font={15} fontWeight="semibold" foregroundStyle={i ? ink : cinnabar}>{String(date.day)}</Text>
+        {shift ? <ShiftBadge shift={shift} font={10} height={18} /> : <Text font={10} foregroundStyle={secondary}>—</Text>}
+      </VStack>
+    })}
   </HStack>
 }
 
@@ -246,19 +257,17 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
   // 同一班次列表仅为普通、锁定和系统编辑态各准备一个惰性行构建器。
   // 弹窗开关等无关状态更新复用既有 ForEach，拖动仍直接由 List 接管。
   const rows = useMemo(() => {
-    const row = (s: Shift, i: number, locked: boolean) => <VStack key={s.id} alignment="leading" spacing={8}
-      padding={{ top: 4, bottom: 4 }} trailingSwipeActions={locked ? undefined : {
+    const row = (s: Shift, i: number, locked: boolean) => <HStack key={s.id} spacing={6}
+      listRowBackground={<Rectangle fill={card} />} padding={{ top: 6, bottom: 6 }} trailingSwipeActions={locked ? undefined : {
         allowsFullSwipe: false,
         actions: [<Button title="删除班次" tint="red" action={() => requestDelete(s)} />],
       }}>
-      <HStack spacing={10}>
-        <RoundedRectangle cornerRadius={2} fill={s.color} frame={{ width: 4, height: 20 }} />
-        <TextField title={`班次${i + 1}`} value={s.name} prompt="请输入班次名称"
-          onChanged={(name: string) => editShift(s.id, { name })} />
-      </HStack>
+      <Text font={13} foregroundStyle={secondary} monospacedDigit frame={{ width: 20 }}>{String(i + 1).padStart(2, '0')}</Text>
+      <TextField title={`班次${i + 1}`} font={15} value={s.name} prompt={`班次${i + 1}`}
+        onChanged={(name: string) => editShift(s.id, { name })} />
       <ShiftAppearance shift={s} locked={locked} onChanged={update => { if (!locked) editShift(s.id, update) }}
         onOpenPalette={() => { if (!locked) openPalette(s.id) }} />
-    </VStack>
+    </HStack>
     const build = (state: 'normal' | 'locked' | 'system') => <ForEach count={draft.shifts.length}
       onMove={moveShifts} itemBuilder={i => {
         const s = draft.shifts[i]
@@ -278,22 +287,22 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
     const withLock = (build: (locked: boolean) => VirtualNode) => readSystemMode
       ? <EnvironmentValuesReader keys={['editMode']}>{env => build(Boolean(env.editMode?.isEditing))}</EnvironmentValuesReader>
       : build(sorting.editing)
-    const addButton = (locked: boolean) => <Button disabled={locked} opacity={locked ? 0.4 : 1} action={() => {
+    const addButton = (locked: boolean) => <Button listRowBackground={<Rectangle fill={card} />} disabled={locked} opacity={locked ? 0.4 : 1} action={() => {
       if (locked || sorting.editing || !editor.visible || palette.presented || deletion.presented) return
       if (editor.draft.shifts.length >= MAX_SHIFTS) { void Dialog.alert({ message: '最多12种班次。' }); return }
       const id = allocateShiftId(editor)
       // 新班次使用会话递增ID追加到每日循环，避免同轮删除后再新建复用旧ID导致漏算结构变更。
       setDraft({ ...editor.draft, shifts: [...editor.draft.shifts, { id, name: '', color: SHIFT_COLORS[0].value, style: 'normal' }] })
     }}>
-      <HStack spacing={8}>
-        <Image systemName="plus.circle.fill" foregroundStyle="systemBlue" />
-        <Text foregroundStyle="systemBlue" fontWeight="medium">新建班次</Text>
+      <HStack spacing={6} frame={{ maxWidth: 'infinity' }}>
+        <Image systemName="plus" foregroundStyle={jade} />
+        <Text foregroundStyle={jade} fontWeight="medium">新建班次</Text>
       </HStack>
     </Button>
     return <List
       environments={mode ? { editMode: mode } : undefined}
       navigationTitle="倒班设置" navigationBarTitleDisplayMode="inline" listStyle="insetGroup"
-      scrollContentBackground="hidden" background="systemGroupedBackground"
+      scrollContentBackground="hidden" background={paper}
       onAppear={() => { editor.visible = true; setDraft(editor.draft); setNotice(editor.saved.error || '') }}
       onDisappear={() => { if (!sorting.isolated) leave() }}
       // 弹窗绑定在页面 List 上，班次行不再插入内联色板。
@@ -327,11 +336,13 @@ export function ShiftSettingsPage({ editor, onSaved }: { editor: ShiftEditor; on
         <Text font={13} foregroundStyle="systemOrange">{notice || editor.saved.error}</Text>
         <Button title={editor.conflict ? '放弃草稿并载入最新排班' : '重试读取'} action={() => { void recover(false) }} />
         {!editor.conflict && editor.saved.failure === 'invalid' ? <Button title="重建排班…" role="destructive" action={() => { void recover(true) }} /> : null}
-      </Section> : <Section header={<Text>倒班显示</Text>}>
-        <Picker title="倒班显示" pickerStyle="segmented" value={draft.enabled ? 1 : 0}
-          onChanged={(value: number) => setDraft({ ...editor.draft, enabled: value === 1 })}>
-          <Text tag={0}>关闭</Text><Text tag={1}>开启</Text>
-        </Picker>
+      </Section> : <Section>
+        <Toggle title="倒班显示" systemImage="clock.arrow.circlepath" tint={jade} value={draft.enabled}
+          listRowBackground={<Rectangle fill={card} />}
+          onChanged={(enabled: boolean) => setDraft({ ...editor.draft, enabled })} />
+        {draft.enabled ? <VStack listRowBackground={<Rectangle fill={card} />}>
+          <RosterWeek previous={editor.saved.config} draft={draft} />
+        </VStack> : null}
         {notice ? <Text font={13} foregroundStyle="systemOrange">{notice}</Text> : null}
       </Section>}
       {editor.storageBroken ? null : <Section header={<HStack frame={{ maxWidth: 'infinity' }}><Text>班次设置</Text><Spacer />{sortButton}</HStack>}

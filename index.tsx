@@ -442,7 +442,11 @@ function HomePage({ initialSettings, initialShifts, initialEditor }: {
   const thisMonth = todayInfo && view.year === today.year && view.month === today.month
   const stamp = (thisMonth ? todayInfo : dayInfo(view)).footer.slice(0, 2)
   return <NavigationStack>
-    <ScrollView background={paper}
+    {/* 只让底色延伸到上下安全区，滚动内容和工具栏按钮仍按系统安全区布局。 */}
+    <ScrollView
+      background={<Rectangle fill={paper} ignoresSafeArea={{ regions: 'container', edges: 'vertical' }} />}
+      toolbarBackground={{ style: paper, bars: ['navigationBar'] }}
+      toolbarBackgroundVisibility={{ visibility: 'visible', bars: ['navigationBar'] }}
       toolbar={{
         cancellationAction: <Button title="" systemImage="xmark" action={dismiss} />,
         topBarTrailing: <NavigationLink destination={<SettingsPage

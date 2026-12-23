@@ -1758,8 +1758,8 @@ test('首页继承系统外观，右上角仅保留横向三点设置入口；�
   assert.equal(all(tools(first.v),'Button').length,0)
   assert.deepEqual(all(tools(first.v),'Image').map(n=>n.props.systemName),['ellipsis'])
   assert.equal(r.render(settings(first.v)).props.navigationTitle,'日历设置')
-  assert.equal(all(first.v,'ScrollView')[0].props.background.light,'#f4f3ee')
-  assert.equal(all(first.v,'ScrollView')[0].props.background.dark,'#000000')
+  assert.equal(all(first.v,'ScrollView')[0].props.background.props.fill.light,'#f4f3ee')
+  assert.equal(all(first.v,'ScrollView')[0].props.background.props.fill.dark,'#000000')
   button(first.v,'今天').action()
   const after=read()
   assert.equal(after.turn,0)
@@ -1886,4 +1886,25 @@ test('首页标题至月历、月历至详情均只留 18pt，卡片横向留白
     assert.deepEqual({...inner.props.padding},{horizontal:side,top,bottom})
     assert.equal(inner.props.children,node.props.children)
   }
+})
+
+
+test('首页导航栏及上下安全区共用动态底色，只有背景延伸，不改变内容与工具栏布局',()=>{
+  const read=monthPager('2026-12-23T01:00:00Z')
+  const check=({v})=>{
+    const scroll=all(v,'ScrollView')[0].props, bg=scroll.background
+    assert.equal(bg.type,'Rectangle')
+    assert.deepEqual({...bg.props.fill},{light:'#f4f3ee',dark:'#000000'})
+    assert.deepEqual({...bg.props.ignoresSafeArea},{regions:'container',edges:'vertical'})
+    assert.equal(scroll.toolbarBackground.style,bg.props.fill)
+    assert.deepEqual([...scroll.toolbarBackground.bars],['navigationBar'])
+    assert.deepEqual([...scroll.toolbarBackgroundVisibility.bars],['navigationBar'])
+    assert.equal(scroll.toolbarBackgroundVisibility.visibility,'visible')
+    assert.equal(scroll.toolbar.cancellationAction.props.systemImage,'xmark')
+    assert.equal(tools(v).props.children.props.systemName,'ellipsis')
+    for(const node of [v.props,scroll,scroll.children.props]) assert.equal(node.ignoresSafeArea,undefined)
+    assert.equal(scroll.children.props.spacing,18)
+  }
+  const first=read();check(first)
+  first.drag.onEnded(motion(-36));check(read())
 })

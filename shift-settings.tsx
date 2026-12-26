@@ -161,7 +161,8 @@ function SortList({ render }: SortListProps) {
 
 type DeleteRequest = { shift: Shift; handled: boolean }
 
-export function ShiftSettingsPage({ editor, onSaved, settings, holidays }: RosterCalendar & {
+export function ShiftSettingsPage({ editor, onSaved, settings, holidays, displayIcon }: RosterCalendar & {
+  displayIcon: VirtualNode
   editor: ShiftEditor; onSaved: (value: ShiftRead) => void
 }) {
   // 每个页面有独立身份，退出、载入新基线或重建后旧输入不再能改动同一个编辑器。
@@ -380,9 +381,14 @@ export function ShiftSettingsPage({ editor, onSaved, settings, holidays }: Roste
         <Button title={editor.conflict ? '放弃草稿并载入最新排班' : '重试读取'} action={() => { void recover(false) }} />
         {!editor.conflict && editor.saved.failure === 'invalid' ? <Button title="重建排班…" role="destructive" action={() => { void recover(true) }} /> : null}
       </Section> : <Section>
-        <Toggle title="倒班显示" systemImage="clock.arrow.circlepath" tint={cinnabar} value={draft.enabled}
+        <Toggle tint={cinnabar} value={draft.enabled}
           listRowBackground={<Rectangle fill={card} />}
-          onChanged={(enabled: boolean) => setDraft({ ...editor.draft, enabled })} />
+          onChanged={(enabled: boolean) => setDraft({ ...editor.draft, enabled })}>
+          <HStack alignment="center" spacing={12}>
+            {displayIcon}
+            <Text font={15} fontWeight="medium" foregroundStyle={ink}>倒班显示</Text>
+          </HStack>
+        </Toggle>
         {draft.enabled ? <VStack listRowBackground={<Rectangle fill={card} />}>
           <RosterWeek previous={editor.saved.config} draft={draft} startOnSave={editor.startOnSave}
             settings={settings} holidays={holidays} />

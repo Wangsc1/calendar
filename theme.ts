@@ -1,5 +1,6 @@
 // App、组件原生文字与 SVG 共用文字配色。班次仍使用用户配置的独立配色。
 export const ink = { light: '#172e32', dark: '#f5f5f5' } as const
+export const weekendTitle = { light: ink.light, dark: '#ffffff' } as const
 export const secondary = { light: '#5e7072', dark: '#c0c0c0' } as const
 export const muted = { light: '#69797b', dark: '#ababab' } as const
 export const faded = { light: '#89999a', dark: '#858585' } as const

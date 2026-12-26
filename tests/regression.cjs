@@ -2233,12 +2233,12 @@ test('七天预览跨年使用本地假日，切换色板立即改草稿；弹�
   assert.equal(r.store.get(k).anchorDate,cfg.anchorDate)
 })
 
-test('App 强调色跟随详情今日数字，周末、节气、设置、倒班和成功提示使用同一明暗色对',()=>{
+test('周末标题深色纯白、浅色正文；节气、版本标记、倒班和成功提示保留主题红',()=>{
   const read=monthPager('2026-12-27T00:07:00Z'),{r,region,cells,detail,v}=read()
   const label=(node,text)=>all(node,'Text').find(n=>n.props.children===text).props
   const info=r.render(detail),accent=label(info,'27').foregroundStyle
   assert.deepEqual({...accent},{light:'#c83e2f',dark:'#ff8b79'})
-  for(const name of ['周六','周日'])assert.deepEqual(label(region,name).foregroundStyle,accent)
+  for(const name of ['周六','周日'])assert.deepEqual({...label(region,name).foregroundStyle},{light:'#172e32',dark:'#ffffff'})
   assert.notDeepEqual(label(region,'周一').foregroundStyle,accent)
   const winter=cells.find(c=>c.props.d.month===12&&c.props.d.day===22)
   assert.deepEqual(label(r.render(winter),'冬至').foregroundStyle,accent)
@@ -2259,6 +2259,8 @@ test('App 强调色跟随详情今日数字，周末、节气、设置、倒班�
       const headers=[...xml.matchAll(/fill="(#[0-9a-f]{6})">(周[一二三四五六日])<\/text>/g)]
       assert.equal(headers.length,7)
       for(const [,color,name] of headers)assert.equal(color,label(region,name).foregroundStyle[scheme])
+      const lunar=cal.dayInfo({year:2026,month:12,day:27}).lunarLabel
+      assert(xml.includes(`fill="white">${lunar}</text>`),'今日农历不跟随周末标题变成深色')
     }
   }
 })
@@ -2311,5 +2313,39 @@ test('小号大日期和星期逐项对照 App 今日详情；中大号节气明
     for(const [scheme,xml] of [['light',w.lightSVG(svg)],['dark',svg]]){
       assert.equal(xml.match(/fill="(#[0-9a-f]{6})">冬至<\/text>/)?.[1],expected[scheme])
     }
+  }
+})
+
+test('倒班显示沿用外层随机时钟方块，切换开关不换色，七天预览周末深色纯白',()=>{
+  const r=runtime();r.setTime('2026-12-27T04:00:00Z');r.load('index.tsx')
+  const page=settings(r.home()),link=all(r.render(page),'NavigationLink')[0]
+  const outer=all(r.render(link.props.children),'ZStack')[0]
+  const hooks=[],mode=[],draw=()=>r.render(r.render(r.render(link.props.destination,hooks)),mode)
+  draw().props.onAppear()
+  for(const enabled of [false,true,false]){
+    const list=draw(),toggle=all(list,'Toggle')[0]
+    assert.equal(toggle.props.value,enabled);assert.equal(toggle.props.systemImage,undefined)
+    assert.equal(all(toggle,'Text')[0].props.children,'倒班显示')
+    const icon=all(toggle,'ZStack')[0]
+    assert.deepEqual(icon,outer);assert.deepEqual({...icon.props.frame},{width:32,height:32})
+    assert.equal(icon.props.background.props.cornerRadius,10)
+    assert.equal(all(icon,'Image')[0].props.systemName,'clock.arrow.circlepath')
+    if(enabled){
+      const {week}=rosterPreview(r,list)
+      for(const name of ['周六','周日']){
+        const style=all(week,'Text').find(n=>n.props.children===name).props.foregroundStyle
+        assert.deepEqual({...style},{light:'#172e32',dark:'#ffffff'})
+      }
+    }
+    toggle.props.onChanged(!enabled)
+  }
+})
+
+test('小号组件周末星期在深色下纯白，工作日和大日期不改色',async()=>{
+  for(const [date,day] of [[25,'五'],[26,'六'],[27,'日']]){
+    const r=runtime();r.setTime(`2026-12-${date}T04:00:00Z`);r.load('widget.tsx');await tick()
+    const text=all(r.widget().v,'Text'),color=t=>text.find(n=>n.props.children===t).props.foregroundStyle
+    assert.deepEqual({...color(`星期${day}`)},{light:'#172e32',dark:date===25?'#f5f5f5':'#ffffff'})
+    assert.deepEqual({...color(String(date))},{light:'#c83e2f',dark:'#ff8b79'})
   }
 })

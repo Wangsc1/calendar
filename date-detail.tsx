@@ -1,10 +1,10 @@
 import { HStack, Image, Rectangle, RoundedRectangle, SVG, Text, VStack, useMemo } from 'scripting'
-import { CivilDate, WEEKDAY_NAMES, dateKey, dayDiff, dayInfo, inCalendarRange, weekday } from './calendar'
+import { CivilDate, WEEKDAY_NAMES, dateKey, dayDiff, dayInfo, inCalendarRange, isWeekend, weekday } from './calendar'
 import { Solar } from './vendor/lunar'
 import { HolidayResult, holidayOn } from './holidays'
 import { ShiftSettings, shiftOn } from './shifts'
 import { ShiftBadge } from './shift-badge'
-import { cinnabar, ink, redWash, rest, restWash, rule, secondary, soft, song, work, workWash } from './theme'
+import { cinnabar, ink, redWash, rest, restWash, rule, secondary, soft, song, weekendTitle, work, workWash } from './theme'
 
 function relativeDayLabel(from: CivilDate, to: CivilDate): string {
   const diff = dayDiff(from, to)
@@ -70,7 +70,7 @@ export function DateDetail({ today, selected, holidays, shifts }: {
       <Rectangle fill={rule} frame={{ width: 1, height: 34 }} />
       <VStack alignment="leading" spacing={5} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
         <HStack spacing={5}>
-          <Text font={15} fontWeight="semibold" lineLimit={1} minScaleFactor={0.8} foregroundStyle={ink}>{`星期${WEEKDAY_NAMES[info.weekday]}`}</Text>
+          <Text font={15} fontWeight="semibold" lineLimit={1} minScaleFactor={0.8} foregroundStyle={isWeekend(info.weekday) ? weekendTitle : ink}>{`星期${WEEKDAY_NAMES[info.weekday]}`}</Text>
           <Text font={12} foregroundStyle={secondary} lineLimit={1} minScaleFactor={0.65} monospacedDigit>{`${selected.year}年${selected.month}月${selected.day}日`}</Text>
         </HStack>
         <Text font={13} foregroundStyle={secondary} lineLimit={1} minScaleFactor={0.72}>{info.footer}</Text>

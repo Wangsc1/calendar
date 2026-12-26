@@ -60,6 +60,12 @@ function formatCacheSummary(summary: HolidayCacheSummary): string {
   const label = `${ranges.join('、')} 年 · ${totalDays} 条`
   return skipped ? `${label} · ${skipped}项未读` : label
 }
+function settingIcon(icon: string, { fgColor, bgColor }: { fgColor: { light: string; dark: string }; bgColor: { light: string; dark: string } }) {
+  return <ZStack alignment="center" frame={{ width: 32, height: 32 }}
+    background={<RoundedRectangle cornerRadius={10} fill={bgColor} />} fixedSize>
+    <Image systemName={icon} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
+  </ZStack>
+}
 function SettingIconRow({
   icon, title, subtitle, trailing, trailingNode, fgColor, bgColor, showChevron = false, fullRow = false,
 }: {
@@ -70,10 +76,7 @@ function SettingIconRow({
   // 列表按钮由系统接管整行，标签的矩形命中区同时覆盖 Spacer 和上下内边距。
   return <HStack alignment="center" spacing={12} padding={{ top: 5, bottom: 5 }}
     {...(fullRow ? { frame: { maxWidth: 'infinity' as const }, contentShape: 'rect' as const } : {})}>
-    <ZStack alignment="center" frame={{ width: 32, height: 32 }}
-      background={<RoundedRectangle cornerRadius={10} fill={bgColor} />} fixedSize>
-      <Image systemName={icon} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
-    </ZStack>
+    {settingIcon(icon, { fgColor, bgColor })}
     <VStack alignment="leading" spacing={2}>
       <Text font={15} fontWeight="medium" foregroundStyle={ink} lineLimit={1} minScaleFactor={0.75}>{title}</Text>
       {subtitle ? <Text font={12} foregroundStyle={secondary} lineLimit={1}>{subtitle}</Text> : null}
@@ -107,6 +110,7 @@ export function SettingsPage({
 }) {
   // 同一页面内不因同步、提示或设置变化而重新洗牌。
   const icons = useMemo(shuffledIconColors, [])
+  const shiftSymbol = 'clock.arrow.circlepath'
   const [toastState, setToastState] = useState<ToastState>(null)
   const [syncing, setSyncing] = useState(false)
   const [revision, rescan] = useState(0)
@@ -237,9 +241,10 @@ export function SettingsPage({
           </Picker>
         </HStack>
         <NavigationLink listRowBackground={<Rectangle fill={card} />} destination={<ShiftSettingsPage
-          editor={shiftEditor} onSaved={setShiftState} settings={settings} holidays={holidays} />}>
+          editor={shiftEditor} onSaved={setShiftState} settings={settings} holidays={holidays}
+          displayIcon={settingIcon(shiftSymbol, icons[3])} />}>
           <SettingIconRow
-            icon="clock.arrow.circlepath"
+            icon={shiftSymbol}
             title="倒班设置"
             trailingNode={<Text font={13} foregroundStyle={shiftState.error ? 'systemOrange' : secondary}>{shiftSummary}</Text>}
             {...icons[3]}

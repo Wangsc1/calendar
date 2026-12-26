@@ -1,4 +1,4 @@
-import { cinnabar, faded, ink, muted, rest, secondary, todayRed, widgetBadgePaper, work } from './theme'
+import { cinnabar, faded, ink, muted, rest, secondary, todayRed, weekendTitle, widgetBadgePaper, work } from './theme'
 import { CivilDate, dayInfo, dateKey, layoutDates, weekOrder, WEEKDAY_NAMES, isWeekend, Appearance, MIN_YEAR, MAX_YEAR } from './calendar'
 import { HolidayResult, holidayOn } from './holidays'
 import { ShiftSettings, shiftOn } from './shifts'
@@ -75,7 +75,7 @@ export function renderCalendarSVG(today: CivilDate, holidays: HolidayResult[], m
     out.push(text(2, baseline, heading, fit(month ? 18 : f.today, heading, room), ink.dark, 600, 'start'))
     out.push(text(w - 2, baseline, infoToday.footer, fit(month ? 13 : Math.min(f.today, 12), infoToday.footer, room), secondary.dark, 500, 'end'))
     weekOrder(settings.weekStart).forEach((day, index) => {
-      out.push(text(col * (index + .5), headerY, `周${WEEKDAY_NAMES[day]}`, Math.min(f.weekday, 12, (col - 4) / 2), isWeekend(day) ? cinnabar.dark : secondary.dark, 500))
+      out.push(text(col * (index + .5), headerY, `周${WEEKDAY_NAMES[day]}`, Math.min(f.weekday, 12, (col - 4) / 2), isWeekend(day) ? weekendTitle.dark : secondary.dark, 500))
     })
     const todayKey = dateKey(today)
     days.forEach((d, index) => {
@@ -85,7 +85,8 @@ export function renderCalendarSVG(today: CivilDate, holidays: HolidayResult[], m
       const current = todayKey === info.key, outside = month && d.month !== today.month
       const color = current ? '#ffffff' : outside ? faded.dark : isWeekend(info.weekday) ? secondary.dark : ink.dark
       const label = current ? info.lunarLabel : info.label
-      const labelColor = current ? '#ffffff' : info.festivals.length ? cinnabar.dark : outside ? faded.dark : info.term ? cinnabar.dark : muted.dark
+      // 今日农历在两种外观都用白字，不参与周末标题的十六进制颜色映射。
+      const labelColor = current ? 'white' : info.festivals.length ? cinnabar.dark : outside ? faded.dark : info.term ? cinnabar.dark : muted.dark
       if (current) out.push(todayShape(x, centerY, radius, settings))
       // 由原生Text绘制日期数字，与App首页同字体同字重。
       dateLabels.push({ x, y, size, text: String(d.day), color })
@@ -111,7 +112,7 @@ export function renderCalendarSVG(today: CivilDate, holidays: HolidayResult[], m
   return out.join('')
 }
 const LIGHT_COLORS: Record<string, string> = Object.fromEntries(
-  [widgetBadgePaper, ink, secondary, faded, muted, cinnabar, rest, work].map(c => [c.dark, c.light]),
+  [widgetBadgePaper, ink, weekendTitle, secondary, faded, muted, cinnabar, rest, work].map(c => [c.dark, c.light]),
 )
 export function nativeDayColor(dark: string) {
   return dark === '#ffffff' ? dark : { light: LIGHT_COLORS[dark] ?? dark, dark }

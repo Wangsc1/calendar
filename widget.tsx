@@ -1,9 +1,9 @@
 import { Capsule, HStack, Spacer, SVG, Text, VStack, ZStack, Widget } from 'scripting'
-import { chinaToday, layoutDates, nextChinaMidnight, dayInfo, MIN_YEAR, MAX_YEAR, readAppearance, widgetLayout, WEEKDAY_NAMES } from './calendar'
+import { chinaToday, layoutDates, nextChinaMidnight, dayInfo, isWeekend, MIN_YEAR, MAX_YEAR, readAppearance, widgetLayout, WEEKDAY_NAMES } from './calendar'
 import { holidayOn, holidayYears, loadHoliday, recheckHoliday, scriptingHolidayIO } from './holidays'
 import { DateLabel, lightSVG, nativeDayColor, renderCalendarSVG } from './render'
 import { readShifts, shiftOn } from './shifts'
-import { cinnabar, ink, rest, restWash, secondary, widgetPaper, work, workWash } from './theme'
+import { cinnabar, ink, rest, restWash, secondary, weekendTitle, widgetPaper, work, workWash } from './theme'
 import { ShiftBadge } from './shift-badge'
 
 async function run() {
@@ -56,7 +56,7 @@ async function run() {
       padding={{ top: inset, bottom: inset, leading: inset, trailing: inset }}
       frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'leading' }} widgetBackground={widgetPaper}>
       <HStack spacing={4}>
-        <Text font={side * .10} fontWeight="semibold" foregroundStyle={ink} lineLimit={1} minScaleFactor={0.75}>
+        <Text font={side * .10} fontWeight="semibold" foregroundStyle={isWeekend(i.weekday) ? weekendTitle : ink} lineLimit={1} minScaleFactor={0.75}>
           {`星期${WEEKDAY_NAMES[i.weekday]}`}
         </Text>
         <Spacer minLength={0} />

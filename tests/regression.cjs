@@ -303,6 +303,26 @@ test('部分删除失败和无法枚举不能显示清理成功，保留未删�
   };
   assert.equal(p.onClearHolidays().type, 'error')
 })
+test('小组件与数据四项使用整行原生按钮，空白区域纳入标签，倒班导航与同步互斥不变',async()=>{
+  const r=runtime();r.load('index.tsx')
+  const page=settings(r.home()),state=[],draw=()=>r.render(page,state)
+  draw().props.onAppear();const list=draw()
+  const group=all(list,'Section').find(n=>n.props.header?.props.children==='小组件与数据')
+  const actions=all(group,'Button')
+  assert.deepEqual(actions.map(n=>n.props.children.props.title),['预览桌面小组件','立即刷新桌面小组件','立即同步假日数据','清理假日缓存'])
+  for(const {props} of actions){
+    assert.equal(props.buttonStyle,'automatic');assert.equal(typeof props.action,'function')
+    const label=r.render(props.children)
+    assert.equal(label.type,'HStack');assert.equal(label.props.frame.maxWidth,'infinity')
+    assert.equal(label.props.contentShape,'rect');assert.equal(all(label,'Spacer').length,1)
+    assert.equal(label.props.onTapGesture,undefined);assert.equal(all(label,'Button').length,0)
+  }
+  const nav=r.render(all(list,'NavigationLink')[0].props.children)
+  assert.equal(nav.props.contentShape,undefined);assert.equal(nav.props.frame,undefined)
+  await tick();r.finish(null);await tick();actions[2].props.action();await tick()
+  assert(button(draw(),'正在同步假日数据').disabled);assert(button(draw(),'清理假日缓存').disabled)
+  r.finish('已同步');await tick();assert.equal(button(draw(),'清理假日缓存').disabled,false)
+})
 test('部分联网、缓存写入失败、预览与刷新异常、同步时间变化', async () => {
   const r = runtime();
   r.load('index.tsx');

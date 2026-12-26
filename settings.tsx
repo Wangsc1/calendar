@@ -40,13 +40,15 @@ function formatCacheSummary(summary: HolidayCacheSummary): string {
   return skipped ? `${label} · ${skipped}项未读` : label
 }
 function SettingIconRow({
-  icon, title, subtitle, trailing, trailingNode, fgColor, bgColor, showChevron = false,
+  icon, title, subtitle, trailing, trailingNode, fgColor, bgColor, showChevron = false, fullRow = false,
 }: {
   icon: string; title: string; subtitle?: string; trailing?: string
   trailingNode?: VirtualNode; fgColor: { light: string; dark: string }
-  bgColor: { light: string; dark: string }; showChevron?: boolean
+  bgColor: { light: string; dark: string }; showChevron?: boolean; fullRow?: boolean
 }) {
-  return <HStack alignment="center" spacing={12} padding={{ top: 5, bottom: 5 }}>
+  // 列表按钮由系统接管整行，标签的矩形命中区同时覆盖 Spacer 和上下内边距。
+  return <HStack alignment="center" spacing={12} padding={{ top: 5, bottom: 5 }}
+    {...(fullRow ? { frame: { maxWidth: 'infinity' as const }, contentShape: 'rect' as const } : {})}>
     <ZStack alignment="center" frame={{ width: 32, height: 32 }}
       background={<RoundedRectangle cornerRadius={10} fill={bgColor} />} fixedSize>
       <Image systemName={icon} font={14} fontWeight="semibold" foregroundStyle={fgColor} />
@@ -225,8 +227,8 @@ export function SettingsPage({
       </Section>
 
       <Section header={<Text>小组件与数据</Text>}>
-        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="plain" contentShape="rect" action={() => { void handlePreviewWidget() }}>
-          <SettingIconRow
+        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="automatic" contentShape="rect" action={() => { void handlePreviewWidget() }}>
+          <SettingIconRow fullRow
             icon="square.grid.2x2"
             title="预览桌面小组件"
             fgColor={rest}
@@ -234,8 +236,8 @@ export function SettingsPage({
             showChevron
           />
         </Button>
-        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="plain" contentShape="rect" action={handleReloadWidgets}>
-          <SettingIconRow
+        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="automatic" contentShape="rect" action={handleReloadWidgets}>
+          <SettingIconRow fullRow
             icon="arrow.clockwise"
             title="立即刷新桌面小组件"
             fgColor={jade}
@@ -243,8 +245,8 @@ export function SettingsPage({
           />
         </Button>
 
-        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="plain" contentShape="rect" disabled={syncing} action={() => { void handleHolidayAction(false) }}>
-          <SettingIconRow
+        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="automatic" contentShape="rect" disabled={syncing} action={() => { void handleHolidayAction(false) }}>
+          <SettingIconRow fullRow
             icon="icloud.and.arrow.down"
             title={syncing ? '正在同步假日数据…' : '立即同步假日数据'}
             subtitle={syncSubtitle}
@@ -253,8 +255,8 @@ export function SettingsPage({
             bgColor={greenWash}
           />
         </Button>
-        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="plain" contentShape="rect" disabled={syncing} action={() => { void handleHolidayAction(true) }}>
-          <SettingIconRow
+        <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="automatic" contentShape="rect" disabled={syncing} action={() => { void handleHolidayAction(true) }}>
+          <SettingIconRow fullRow
             icon="trash"
             title="清理假日缓存"
             trailing={cacheSummary ? formatCacheSummary(cacheSummary) : undefined}

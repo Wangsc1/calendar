@@ -2245,18 +2245,51 @@ test('App 强调色跟随详情今日数字，周末、节气、设置、倒班�
   assert.deepEqual(label(info,'还有 9 天').foregroundStyle,accent)
   assert.deepEqual(all(info,'Image').find(n=>n.props.systemName==='leaf').props.foregroundStyle,accent)
   const page=r.render(settings(v))
-  for(const name of ['立即同步假日数据','立即刷新桌面小组件']){
-    const props=button(page,name).children.props
-    assert.deepEqual(props.fgColor,accent);assert.deepEqual({...props.bgColor},{light:'#fff1ed',dark:'#452f31'})
-  }
-  assert.deepEqual(all(page,'NavigationLink')[0].props.children.props.fgColor,accent)
+  const version=all(page,'Section').map(n=>n.props.header).flatMap(h=>all(h,'Text')).find(n=>n.props.monospacedDigit)
+  assert.deepEqual(version.props.foregroundStyle,accent)
   const roster=shiftScreen(r)()
   assert.deepEqual(all(roster,'Toggle')[0].props.tint,accent)
   const toast=r.load('toast.tsx').toastContent('已同步','success')
   assert.deepEqual(all(toast,'Image')[0].props.foregroundStyle,accent)
   const w=r.load('render.ts'),cal=r.load('calendar.ts')
-  for(const mode of ['week','month']){
-    const svg=w.renderCalendarSVG({year:2026,month:12,day:27},[],mode,cal.defaultAppearance(),330,mode==='week'?140:320,[])
-    assert.match(svg,/fill="#84d9c4">周六</);assert.match(w.lightSVG(svg),/fill="#15766b">周六</)
+  for(const mode of ['week','month'])for(let weekStart=0;weekStart<7;weekStart++){
+    const opts={...cal.defaultAppearance(),weekStart}
+    const svg=w.renderCalendarSVG({year:2026,month:12,day:27},[],mode,opts,330,mode==='week'?140:320,[])
+    for(const [scheme,xml] of [['light',w.lightSVG(svg)],['dark',svg]]){
+      const headers=[...xml.matchAll(/fill="(#[0-9a-f]{6})">(周[一二三四五六日])<\/text>/g)]
+      assert.equal(headers.length,7)
+      for(const [,color,name] of headers)assert.equal(color,label(region,name).foregroundStyle[scheme])
+    }
   }
+})
+
+test('设置页八个图标明暗均不重色，重新创建时随机分配，刷新和同步时稳定',async()=>{
+  const r=runtime();r.load('index.tsx');const page=settings(r.home()),state=[],draw=()=>r.render(page,state)
+  function colors(list){
+    const labels=[all(list,'Picker')[0].props.label,...all(list,vType(list,'CompactIconLabel')),...all(list,vType(list,'SettingIconRow'))]
+    assert.equal(labels.length,8)
+    return labels.map(n=>{
+      const icon=r.render(n),box=all(icon,'ZStack')[0]
+      return {fg:all(icon,'Image')[0].props.foregroundStyle,bg:box.props.background.props.fill}
+    })
+  }
+  function luminance(hex){
+    const rgb=hex.slice(1).match(/../g).map(s=>parseInt(s,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+    return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722+.05
+  }
+  vm.runInContext('Math.random=()=>0',r.env)
+  const first=colors(draw())
+  for(const scheme of ['light','dark']){
+    for(const key of ['fg','bg'])assert.equal(new Set(first.map(c=>c[key][scheme])).size,8)
+    for(const {fg,bg} of first){
+      const ratio=luminance(fg[scheme])/luminance(bg[scheme]);assert(Math.max(ratio,1/ratio)>=4.5,fg[scheme])
+    }
+  }
+  vm.runInContext('Math.random=()=>0.999',r.env)
+  draw().props.onAppear();assert.deepEqual(colors(draw()),first)
+  button(draw(),'立即刷新桌面小组件').action();assert.deepEqual(colors(draw()),first)
+  await tick();r.finish(null);await tick();button(draw(),'立即同步假日数据').action();await tick()
+  assert.deepEqual(colors(draw()),first);r.finish('已同步');await tick();assert.deepEqual(colors(draw()),first)
+  const next=colors(r.render(page,[]));assert.notDeepEqual(next,first)
+  assert.deepEqual(next.map(c=>JSON.stringify(c)).sort(),first.map(c=>JSON.stringify(c)).sort())
 })

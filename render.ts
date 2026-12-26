@@ -75,7 +75,7 @@ export function renderCalendarSVG(today: CivilDate, holidays: HolidayResult[], m
     out.push(text(2, baseline, heading, fit(month ? 18 : f.today, heading, room), ink.dark, 600, 'start'))
     out.push(text(w - 2, baseline, infoToday.footer, fit(month ? 13 : Math.min(f.today, 12), infoToday.footer, room), secondary.dark, 500, 'end'))
     weekOrder(settings.weekStart).forEach((day, index) => {
-      out.push(text(col * (index + .5), headerY, `周${WEEKDAY_NAMES[day]}`, Math.min(f.weekday, 12, (col - 4) / 2), isWeekend(day) ? jade.dark : secondary.dark, 500))
+      out.push(text(col * (index + .5), headerY, `周${WEEKDAY_NAMES[day]}`, Math.min(f.weekday, 12, (col - 4) / 2), isWeekend(day) ? cinnabar.dark : secondary.dark, 500))
     })
     const todayKey = dateKey(today)
     days.forEach((d, index) => {

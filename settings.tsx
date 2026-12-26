@@ -26,11 +26,18 @@ function formatSyncTime(ts: number, now = Date.now()): string {
   return `${d.getUTCMonth() + 1}/${d.getUTCDate()} ${hm}`
 }
 function formatCacheSummary(summary: HolidayCacheSummary): string {
-  if (!summary.readable) return '读取失败'
-  if (summary.skipped) return summary.years.length ? `${summary.totalDays}条 · ${summary.skipped}项未读` : '读取失败'
-  if (!summary.years.length) return '暂无缓存'
-  if (summary.years.length === 1) return `${summary.years[0]}年 · ${summary.totalDays}条`
-  return `${summary.years.length} 年 · ${summary.totalDays}条`
+  const { years, totalDays, skipped } = summary
+  if (!summary.readable || (!years.length && skipped)) return '读取失败'
+  if (!years.length) return '暂无缓存'
+  // 本地有效年度已升序排列，只合并连续区间，不把缺失年份计入显示范围。
+  const ranges: string[] = []
+  for (let i = 0; i < years.length; i++) {
+    const start = years[i]
+    while (years[i + 1] === years[i] + 1) i++
+    ranges.push(start === years[i] ? String(start) : `${start}–${years[i]}`)
+  }
+  const label = `${ranges.join('、')} 年 · ${totalDays} 条`
+  return skipped ? `${label} · ${skipped}项未读` : label
 }
 function SettingIconRow({
   icon, title, subtitle, trailing, trailingNode, fgColor, bgColor, showChevron = false,
@@ -49,7 +56,8 @@ function SettingIconRow({
       {subtitle ? <Text font={12} foregroundStyle={secondary} lineLimit={1}>{subtitle}</Text> : null}
     </VStack>
     <Spacer />
-    {trailingNode ?? (trailing ? <Text font={13} foregroundStyle={secondary} lineLimit={1} minScaleFactor={0.72}>{trailing}</Text> : null)}
+    {trailingNode ?? (trailing ? <Text font={13} foregroundStyle={secondary} multilineTextAlignment="trailing"
+      fixedSize={{ horizontal: false, vertical: true }}>{trailing}</Text> : null)}
     {showChevron ? <Image systemName="chevron.right" font={11} fontWeight="semibold" foregroundStyle="tertiaryLabel" /> : null}
   </HStack>
 }

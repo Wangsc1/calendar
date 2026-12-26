@@ -3,7 +3,7 @@
   "iconImage": "https://raw.githubusercontent.com/Wangsc1/calendar/main/assets/icon-84.png",
   "icon": "calendar.circle.fill",
   "color": "#e74748",
-  "version": "1.9.12",
+  "version": "1.9.13",
   "description": "Chinese lunar and shift calendar with solar term countdowns, seven-day shift previews and light/dark widgets",
   "localizedNames": {
     "zh": "日历"

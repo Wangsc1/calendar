@@ -2097,6 +2097,33 @@ test('组件已联网但年度缓存写失败：提前申请刷新，存储恢�
   assert.equal(calls,1);await h.loadHoliday(2028,io,false,start+86400000);assert.equal(calls,2)
 })
 
+test('清理假日缓存显示实际年份：合并连续年份、保留断档，忽略重试键并按日期去重',()=>{
+  const r=runtime()
+  r.store.set(key(2027)+'.attempt',{at:20})
+  r.load('index.tsx');const page=settings(r.home()),state=[],draw=()=>r.render(page,state)
+  function check(expected){
+    draw().props.onAppear()
+    const row=button(draw(),'清理假日缓存').children
+    assert.equal(row.props.trailing,expected)
+    const text=all(r.render(row),'Text').find(n=>n.props.children===expected)
+    assert(text);assert.equal(text.props.lineLimit,undefined);assert.equal(text.props.fixedSize.vertical,true)
+    draw().props.onDisappear();draw()
+  }
+  function add(year,count){
+    const record=data(year,'测试')
+    record.days=Array.from({length:count},(_,i)=>({...record.days[0],date:new Date(Date.UTC(year,0,1+i)).toISOString().slice(0,10)}))
+    r.store.set(key(year),{data:record,at:1})
+    return record
+  }
+  check('暂无缓存')
+  add(2027,34);add(2025,33);check('2025、2027 年 · 67 条')
+  r.store.set(key(2026),{data:baseline2026,at:1});check('2025–2027 年 · 106 条')
+  add(2021,1);add(2020,1);add(2029,1);check('2020–2021、2025–2027、2029 年 · 109 条')
+  const a=add(2022,1),b=add(2023,1)
+  for(const record of [a,b])record.days.push({...record.days[0],date:'2022-12-31'})
+  check('2020–2023、2025–2027、2029 年 · 112 条')
+})
+
 test('年度单项读取异常与部分统计不能显示暂无缓存；真实空库仍正常',()=>{
   for(const failure of ['throw','null','invalid','empty']){
     const r=runtime(),k=key(2027),get=r.Storage.get
@@ -2106,7 +2133,7 @@ test('年度单项读取异常与部分统计不能显示暂无缓存；真实�
     const summary=()=>button(draw(),'清理假日缓存').children.props.trailing
     draw().props.onAppear();assert.equal(summary(),failure==='empty'?'暂无缓存':'读取失败')
     r.store.set(key(2026),{data:baseline2026,at:1});draw().props.onDisappear();draw();draw().props.onAppear()
-    assert.equal(summary(),failure==='empty'?'2026年 · 39条':'39条 · 1项未读')
+    assert.equal(summary(),failure==='empty'?'2026 年 · 39 条':'2026 年 · 39 条 · 1项未读')
   }
 })
 

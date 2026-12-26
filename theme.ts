@@ -21,8 +21,6 @@ export const selection = { light: '#dce1de', dark: '#474747' } as const
 // App 强调色与详情卡的今日数字保持一致。
 export const cinnabar = { light: '#c83e2f', dark: '#ff8b79' } as const
 export const redWash = { light: '#fff1ed', dark: '#452f31' } as const
-// 仅供桌面组件的节气使用。
-export const jade = { light: '#15766b', dark: '#84d9c4' } as const
 export const rest = { light: '#276db0', dark: '#81bfff' } as const
 export const restWash = { light: '#e8f3ff', dark: '#213e59' } as const
 export const work = { light: '#ae501a', dark: '#ffaf7c' } as const

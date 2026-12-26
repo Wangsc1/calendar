@@ -56,7 +56,7 @@ async function run() {
       padding={{ top: inset, bottom: inset, leading: inset, trailing: inset }}
       frame={{ maxWidth: 'infinity', maxHeight: 'infinity', alignment: 'leading' }} widgetBackground={widgetPaper}>
       <HStack spacing={4}>
-        <Text font={side * .10} fontWeight="semibold" foregroundStyle={cinnabar} lineLimit={1} minScaleFactor={0.75}>
+        <Text font={side * .10} fontWeight="semibold" foregroundStyle={ink} lineLimit={1} minScaleFactor={0.75}>
           {`星期${WEEKDAY_NAMES[i.weekday]}`}
         </Text>
         <Spacer minLength={0} />
@@ -64,7 +64,7 @@ async function run() {
       </HStack>
       <Spacer minLength={0} />
       <HStack alignment="top" spacing={4}>
-        <Text font={side * .36} fontWeight="semibold" foregroundStyle={ink} lineLimit={1} minScaleFactor={0.72}
+        <Text font={side * .36} fontWeight="semibold" foregroundStyle={cinnabar} lineLimit={1} minScaleFactor={0.72}
           frame={{ height: side * .385 }}>{String(today.day)}</Text>
         {mark ? (settings.holidayStyle === 'dot'
           ? <Text font={10} fontWeight="bold" foregroundStyle={markColor}>●</Text>

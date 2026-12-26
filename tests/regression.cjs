@@ -2293,3 +2293,23 @@ test('设置页八个图标明暗均不重色，重新创建时随机分配，�
   const next=colors(r.render(page,[]));assert.notDeepEqual(next,first)
   assert.deepEqual(next.map(c=>JSON.stringify(c)).sort(),first.map(c=>JSON.stringify(c)).sort())
 })
+
+test('小号大日期和星期逐项对照 App 今日详情；中大号节气明暗色与首页一致',async()=>{
+  const time='2026-12-20T04:00:00Z'
+  const {r,cells,detail}=monthPager(time)(),info=r.render(detail)
+  const color=(node,text)=>all(node,'Text').find(n=>n.props.children===text).props.foregroundStyle
+  const small=runtime();small.setTime(time);small.load('widget.tsx');await tick()
+  const card=small.widget().v
+  assertWidgetPaper(card)
+  for(const text of ['20','星期日'])assert.deepEqual({...color(card,text)},{...color(info,text)})
+  const term=cells.find(c=>c.props.d.month===12&&c.props.d.day===22)
+  const expected=color(r.render(term),'冬至')
+  const w=r.load('render.ts'),cal=r.load('calendar.ts')
+  for(const mode of ['week','month'])for(let weekStart=0;weekStart<7;weekStart++){
+    const opts={...cal.defaultAppearance(),weekStart}
+    const svg=w.renderCalendarSVG({year:2026,month:12,day:20},[],mode,opts,330,mode==='week'?140:320,[])
+    for(const [scheme,xml] of [['light',w.lightSVG(svg)],['dark',svg]]){
+      assert.equal(xml.match(/fill="(#[0-9a-f]{6})">冬至<\/text>/)?.[1],expected[scheme])
+    }
+  }
+})

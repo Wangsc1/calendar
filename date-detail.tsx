@@ -4,7 +4,7 @@ import { Solar } from './vendor/lunar'
 import { HolidayResult, holidayOn } from './holidays'
 import { ShiftSettings, shiftOn } from './shifts'
 import { ShiftBadge } from './shift-badge'
-import { cinnabar, greenWash, ink, jade, redWash, rest, restWash, rule, secondary, soft, song, work, workWash } from './theme'
+import { cinnabar, ink, redWash, rest, restWash, rule, secondary, soft, song, work, workWash } from './theme'
 
 function relativeDayLabel(from: CivilDate, to: CivilDate): string {
   const diff = dayDiff(from, to)
@@ -41,7 +41,7 @@ function sprig(month: number, dark: boolean) {
   const buds = [[86,39,6],[57,33,5],[42,18,4.5],[21,44,4],[73,58,4.9],[95,17,3.8],[36,54,3.3],[54,41,2.4],[67,25,2.5],[77,35,3.2],[15,33,2.3]]
   const petals = ['#df604d','#fa9386','#cca071','#ed7864','#ee9482']
   const leaves = buds.map(([x, y, r]) => {
-    if (season >= 2) return `<path d="M${x} ${y}q-18-14-18-4t18 4" fill="${season === 3 ? '#d29649' : '#388a75'}"/>`
+    if (season >= 2) return `<path d="M${x} ${y}q-18-14-18-4t18 4" fill="${season === 3 ? '#d29649' : dark ? cinnabar.dark : cinnabar.light}"/>`
     return petals.map((color, i) => {
       const a = i * Math.PI * .4
       return `<circle cx="${x + Math.sin(a)*r*.6}" cy="${y - Math.cos(a)*r*.6}" r="${r*.55}" fill="${color}"/>`
@@ -80,7 +80,7 @@ export function DateDetail({ today, selected, holidays, shifts }: {
             background={<RoundedRectangle cornerRadius={6} fill={t.bg} />}>{t.text}</Text>)}</HStack> : null}
       </VStack>
       <VStack alignment="trailing" spacing={5} frame={{ width: 54, alignment: 'trailing' }}>
-        <Text font={13} fontWeight="semibold" foregroundStyle={selectedIsToday ? cinnabar : jade}
+        <Text font={13} fontWeight="semibold" foregroundStyle={cinnabar}
           lineLimit={1} minScaleFactor={0.65}>{relativeDayLabel(today, selected)}</Text>
         {selectedShift ? <ShiftBadge shift={selectedShift} width={selectedShift.name.length > 2 ? 52 : 42} height={22} font={12} insetText /> : null}
       </VStack>
@@ -89,11 +89,11 @@ export function DateDetail({ today, selected, holidays, shifts }: {
       background={<RoundedRectangle cornerRadius={16} fill={soft} />}>
       <VStack alignment="leading" spacing={4} frame={{ maxWidth: 'infinity', alignment: 'leading' }}>
         <HStack spacing={6}>
-          <Image systemName="leaf" font={14} foregroundStyle={jade} />
+          <Image systemName="leaf" font={14} foregroundStyle={cinnabar} />
           <Text font={song(17)} foregroundStyle={ink} lineLimit={1}>{term.name}</Text>
-          <Text font={11} foregroundStyle={jade} lineLimit={1} minScaleFactor={0.75}
+          <Text font={11} foregroundStyle={cinnabar} lineLimit={1} minScaleFactor={0.75}
             padding={{ top: 2, bottom: 2, leading: 6, trailing: 6 }}
-            background={<RoundedRectangle cornerRadius={6} fill={greenWash} />}>{term.gap ? `还有 ${term.gap} 天` : '当日节气'}</Text>
+            background={<RoundedRectangle cornerRadius={6} fill={redWash} />}>{term.gap ? `还有 ${term.gap} 天` : '当日节气'}</Text>
         </HStack>
         <Text font={12} foregroundStyle={secondary}>{`${term.date.month}月${term.date.day}日 · 星期${WEEKDAY_NAMES[weekday(term.date)]}`}</Text>
       </VStack>

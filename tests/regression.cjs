@@ -227,11 +227,11 @@ const button = (v, text) => all(v, 'Button').find(b => JSON.stringify(b.props).i
 const tools = v => all(v, 'ScrollView')[0].props.toolbar.topBarTrailing
 const settings = v => all(tools(v), 'NavigationLink')[0].props.destination
 const status = v => ({
-  systemGreen: 'success',
-  systemRed: 'error',
-  systemOrange: 'warning',
-  systemBlue: 'info'
-})[all(v.props.toast.content, 'Image')[0].props.foregroundStyle]
+  'checkmark.circle.fill': 'success',
+  'xmark.octagon.fill': 'error',
+  'exclamationmark.triangle.fill': 'warning',
+  'info.circle.fill': 'info'
+})[all(v.props.toast.content, 'Image')[0].props.systemName]
 const month = v => {
   const texts = all(v, 'Text').map(t => t.props.children)
   const year = texts.find(t => typeof t === 'string' && /^\d{4}年$/.test(t))
@@ -2231,4 +2231,32 @@ test('七天预览跨年使用本地假日，切换色板立即改草稿；弹�
   assert.equal(settings(v).props.shiftState.config.shifts[0].color,cfg.shifts[0].color)
   draw().props.onDisappear();assert.equal(r.store.get(k).shifts[0].color,paints[0].props.color)
   assert.equal(r.store.get(k).anchorDate,cfg.anchorDate)
+})
+
+test('App 强调色跟随详情今日数字，周末、节气、设置、倒班和成功提示使用同一明暗色对',()=>{
+  const read=monthPager('2026-12-27T00:07:00Z'),{r,region,cells,detail,v}=read()
+  const label=(node,text)=>all(node,'Text').find(n=>n.props.children===text).props
+  const info=r.render(detail),accent=label(info,'27').foregroundStyle
+  assert.deepEqual({...accent},{light:'#c83e2f',dark:'#ff8b79'})
+  for(const name of ['周六','周日'])assert.deepEqual(label(region,name).foregroundStyle,accent)
+  assert.notDeepEqual(label(region,'周一').foregroundStyle,accent)
+  const winter=cells.find(c=>c.props.d.month===12&&c.props.d.day===22)
+  assert.deepEqual(label(r.render(winter),'冬至').foregroundStyle,accent)
+  assert.deepEqual(label(info,'还有 9 天').foregroundStyle,accent)
+  assert.deepEqual(all(info,'Image').find(n=>n.props.systemName==='leaf').props.foregroundStyle,accent)
+  const page=r.render(settings(v))
+  for(const name of ['立即同步假日数据','立即刷新桌面小组件']){
+    const props=button(page,name).children.props
+    assert.deepEqual(props.fgColor,accent);assert.deepEqual({...props.bgColor},{light:'#fff1ed',dark:'#452f31'})
+  }
+  assert.deepEqual(all(page,'NavigationLink')[0].props.children.props.fgColor,accent)
+  const roster=shiftScreen(r)()
+  assert.deepEqual(all(roster,'Toggle')[0].props.tint,accent)
+  const toast=r.load('toast.tsx').toastContent('已同步','success')
+  assert.deepEqual(all(toast,'Image')[0].props.foregroundStyle,accent)
+  const w=r.load('render.ts'),cal=r.load('calendar.ts')
+  for(const mode of ['week','month']){
+    const svg=w.renderCalendarSVG({year:2026,month:12,day:27},[],mode,cal.defaultAppearance(),330,mode==='week'?140:320,[])
+    assert.match(svg,/fill="#84d9c4">周六</);assert.match(w.lightSVG(svg),/fill="#15766b">周六</)
+  }
 })

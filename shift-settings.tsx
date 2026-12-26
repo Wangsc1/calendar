@@ -6,7 +6,7 @@ import { Appearance, addDays, chinaToday, dateKey, weekday } from './calendar'
 import { DayCell, weekdayRow } from './calendar-day'
 import { HOME_CELL_HEIGHT, homeCellLayout } from './home-cell-layout'
 import { HolidayResult, holidayYears, localHoliday, scriptingHolidayIO } from './holidays'
-import { card, ink, jade, paper, rule, secondary, soft } from './theme'
+import { card, cinnabar, ink, paper, rule, secondary, soft } from './theme'
 import { ShiftBadge } from './shift-badge'
 import { ShiftEditor, createShiftEditor, refreshShiftEditor, allocateShiftId, commitShiftEditor, orderedShiftDraft, shiftPreview } from './shift-editor'
 
@@ -42,7 +42,7 @@ function ShiftColorSheet({ shift, onSelect, onClose }: {
       <Text font={17} fontWeight="semibold" foregroundStyle={ink}>选择颜色</Text>
       <Spacer />
       <Button buttonStyle="plain" action={onClose}>
-        <Text font={15} fontWeight="semibold" foregroundStyle={jade}
+        <Text font={15} fontWeight="semibold" foregroundStyle={cinnabar}
           padding={{ top: 5, bottom: 5, leading: 12, trailing: 12 }}
           background={<Capsule fill={soft} />}>完成</Text>
       </Button>
@@ -322,8 +322,8 @@ export function ShiftSettingsPage({ editor, onSaved, settings, holidays }: Roste
       setDraft({ ...editor.draft, shifts: [...editor.draft.shifts, { id, name: '', color: SHIFT_COLORS[0].value, style: 'normal' }] })
     }}>
       <HStack spacing={6} frame={{ maxWidth: 'infinity' }}>
-        <Image systemName="plus" foregroundStyle={jade} />
-        <Text foregroundStyle={jade} fontWeight="medium">新建班次</Text>
+        <Image systemName="plus" foregroundStyle={cinnabar} />
+        <Text foregroundStyle={cinnabar} fontWeight="medium">新建班次</Text>
       </HStack>
     </Button>
     return <List
@@ -380,7 +380,7 @@ export function ShiftSettingsPage({ editor, onSaved, settings, holidays }: Roste
         <Button title={editor.conflict ? '放弃草稿并载入最新排班' : '重试读取'} action={() => { void recover(false) }} />
         {!editor.conflict && editor.saved.failure === 'invalid' ? <Button title="重建排班…" role="destructive" action={() => { void recover(true) }} /> : null}
       </Section> : <Section>
-        <Toggle title="倒班显示" systemImage="clock.arrow.circlepath" tint={jade} value={draft.enabled}
+        <Toggle title="倒班显示" systemImage="clock.arrow.circlepath" tint={cinnabar} value={draft.enabled}
           listRowBackground={<Rectangle fill={card} />}
           onChanged={(enabled: boolean) => setDraft({ ...editor.draft, enabled })} />
         {draft.enabled ? <VStack listRowBackground={<Rectangle fill={card} />}>

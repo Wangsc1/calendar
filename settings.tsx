@@ -9,7 +9,7 @@ import type { ShiftEditor } from './shift-editor'
 import { VERSION } from './version'
 import { toastContent, ToastState, ToastType } from './toast'
 import { requestWidgetRefresh } from './widget-refresh'
-import { card, cinnabar, greenWash, ink, jade, paper, redWash, rest, restWash, secondary, song } from './theme'
+import { card, cinnabar, ink, paper, redWash, rest, restWash, secondary, song } from './theme'
 
 function formatSyncTime(ts: number, now = Date.now()): string {
   if (!ts || !Number.isFinite(ts)) return ''
@@ -187,11 +187,11 @@ export function SettingsPage({
       <Section header={<HStack>
         <Text>外观与排布</Text>
         <Spacer />
-        <Text font={11} fontWeight="medium" foregroundStyle={jade} monospacedDigit
+        <Text font={11} fontWeight="medium" foregroundStyle={cinnabar} monospacedDigit
           padding={{ top: 2, bottom: 2, leading: 7, trailing: 7 }}
-          background={<Capsule fill={greenWash} />}>{`v${VERSION}`}</Text>
+          background={<Capsule fill={redWash} />}>{`v${VERSION}`}</Text>
       </HStack>}>
-        <Picker listRowBackground={<Rectangle fill={card} />} label={<CompactIconLabel title="每周首日" symbol="calendar" fgColor={jade} bgColor={greenWash} />}
+        <Picker listRowBackground={<Rectangle fill={card} />} label={<CompactIconLabel title="每周首日" symbol="calendar" fgColor={cinnabar} bgColor={redWash} />}
           pickerStyle="menu" tint={secondary}
           value={settings.weekStart} onChanged={(value: number) => {
             persist({ weekStart: value }, true)
@@ -219,8 +219,8 @@ export function SettingsPage({
             icon="clock.arrow.circlepath"
             title="倒班设置"
             trailingNode={<Text font={13} foregroundStyle={shiftState.error ? 'systemOrange' : secondary}>{shiftSummary}</Text>}
-            fgColor={jade}
-            bgColor={greenWash}
+            fgColor={cinnabar}
+            bgColor={redWash}
           />
         </NavigationLink>
         {shiftState.error ? <Text font={13} foregroundStyle="systemOrange">{shiftState.error}</Text> : null}
@@ -240,8 +240,8 @@ export function SettingsPage({
           <SettingIconRow fullRow
             icon="arrow.clockwise"
             title="立即刷新桌面小组件"
-            fgColor={jade}
-            bgColor={greenWash}
+            fgColor={cinnabar}
+            bgColor={redWash}
           />
         </Button>
 
@@ -251,8 +251,8 @@ export function SettingsPage({
             title={syncing ? '正在同步假日数据…' : '立即同步假日数据'}
             subtitle={syncSubtitle}
             trailingNode={syncing ? <ProgressView /> : undefined}
-            fgColor={jade}
-            bgColor={greenWash}
+            fgColor={cinnabar}
+            bgColor={redWash}
           />
         </Button>
         <Button listRowBackground={<Rectangle fill={card} />} buttonStyle="automatic" contentShape="rect" disabled={syncing} action={() => { void handleHolidayAction(true) }}>

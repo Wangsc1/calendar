@@ -2,7 +2,7 @@ import { Circle, HStack, RoundedRectangle, Text, ZStack } from 'scripting'
 import { Appearance, CivilDate, WEEKDAY_NAMES, dayInfo, inCalendarRange, isWeekend } from './calendar'
 import { HolidayResult, holidayOn } from './holidays'
 import { ShiftSettings, shiftOn } from './shifts'
-import { card, cinnabar, faded, ink, jade, muted, rest, secondary, selection, todayRed, work } from './theme'
+import { card, cinnabar, faded, ink, muted, rest, secondary, selection, todayRed, work } from './theme'
 import { CALENDAR_TODAY_CORNER } from './calendar-geometry'
 import type { homeCellLayout } from './home-cell-layout'
 import { shiftLabelFont, shiftPaint } from './shift-style'
@@ -11,7 +11,7 @@ import { shiftLabelFont, shiftPaint } from './shift-style'
 export function weekdayRow(days: number[]) {
   return <HStack spacing={0}>
     {days.map(day => <Text font={13} fontWeight="medium" frame={{ maxWidth: 'infinity' }}
-      foregroundStyle={isWeekend(day) ? jade : secondary}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
+      foregroundStyle={isWeekend(day) ? cinnabar : secondary}>{`周${WEEKDAY_NAMES[day]}`}</Text>)}
   </HStack>
 }
 
@@ -27,7 +27,7 @@ export function DayCell({ g, d, month, today, selected, holidays, settings, shif
   const info = dayInfo(d), isToday = info.key === today, isSelected = info.key === selected && !isToday
   const outside = d.month !== month, mark = holidayOn(d, holidays), shift = shiftOn(d, shifts)
   const color = isToday ? 'white' : isSelected ? ink : outside ? faded : isWeekend(info.weekday) ? secondary : ink
-  const lunarColor = isToday || isSelected ? color : info.festivals.length ? cinnabar : outside ? faded : info.term ? jade : muted
+  const lunarColor = isToday || isSelected ? color : info.festivals.length ? cinnabar : outside ? faded : info.term ? cinnabar : muted
   const label = isToday ? info.lunarLabel : info.label
   const markColor = mark?.isOffDay ? rest : work
   const todayFrame = { width: g.todayDiameter, height: g.todayDiameter }

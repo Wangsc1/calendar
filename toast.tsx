@@ -1,11 +1,12 @@
 import { HStack, Image, Text } from 'scripting'
 import type { VirtualNode } from 'scripting'
+import { cinnabar } from './theme'
 
 export type ToastType = 'success' | 'error' | 'warning' | 'info'
 export type ToastState = { message: string; type: ToastType; duration: number } | null
 
-const TOAST_STYLE: Record<ToastType, { icon: string; color: string }> = {
-  success: { icon: 'checkmark.circle.fill', color: 'systemGreen' },
+const TOAST_STYLE: Record<ToastType, { icon: string; color: string | typeof cinnabar }> = {
+  success: { icon: 'checkmark.circle.fill', color: cinnabar },
   error: { icon: 'xmark.octagon.fill', color: 'systemRed' },
   warning: { icon: 'exclamationmark.triangle.fill', color: 'systemOrange' },
   info: { icon: 'info.circle.fill', color: 'systemBlue' },
